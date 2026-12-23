@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.12](https://github.com/huxint/lyren/compare/v0.1.11...v0.1.12) (2026-12-23)
+
+
+### Features
+
+* **nix:** support Nix and NixOS flake ([#42](https://github.com/huxint/lyren/issues/42)) ([4709a1b](https://github.com/huxint/lyren/commit/4709a1b4e806f8f131f6bb7b92e64da8fec09aa0))
+
+
+### Bug Fixes
+
+* **audio:** support ScopedFtzDaz on aarch64 and non-x86 targets ([4b7d0d1](https://github.com/huxint/lyren/commit/4b7d0d12fa048ba1195f9ea83989a644ae54d25d))
+
 ## [0.1.11](https://github.com/huxint/lyren/compare/v0.1.10...v0.1.11) (2026-12-23)
 
 
