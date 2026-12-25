@@ -67,10 +67,33 @@ jobs:
       - name: Test
         run: ctest --preset macos
 
-      - name: Package
+      # Only where the repository holds a Developer ID certificate, and after the build, which runs third-party code.
+      # Without one the bundle is signed ad hoc.
+      - name: Import the signing certificate
+        id: signing
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          packaging/macos/make-app.sh build-macos
-          ditto -c -k --keepParent build-macos/Lyren.app Lyren.zip
+          [ -n "$CERTIFICATE" ] || exit 0
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          base64 -d <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        env:
+          LYREN_CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: packaging/macos/make-app.sh build-macos
 
       # The bundle has to start on a Mac without Homebrew, down to drawing a frame.
       - name: Run the app without Homebrew
@@ -80,6 +103,30 @@ jobs:
             sandbox-exec -p "(version 1)(allow default)(deny file-read* (subpath \"$(brew --prefix)\"))" \
             build-macos/Lyren.app/Contents/MacOS/lyren --script "$RUNNER_TEMP/script"
           test -s window.png
+
+      - name: Notarise
+        if: steps.signing.outputs.identity != ''
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/notary.p8"
+          printf '%s\n' "$NOTARY_KEY" > "$key"
+          credentials=(--key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+          ditto -c -k --keepParent build-macos/Lyren.app "$RUNNER_TEMP/submission.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/submission.zip" "${credentials[@]}" --wait --timeout 30m --output-format json | tee "$RUNNER_TEMP/notary.json"
+          id="$(jq -r .id "$RUNNER_TEMP/notary.json")"
+          if [ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != Accepted ]; then
+            xcrun notarytool log "$id" "${credentials[@]}"
+            exit 1
+          fi
+          rm "$key"
+          xcrun stapler staple build-macos/Lyren.app
+          spctl --assess --type execute --verbose=2 build-macos/Lyren.app
+
+      - name: Archive
+        run: ditto -c -k --keepParent build-macos/Lyren.app Lyren.zip
 
       - uses: actions/upload-artifact@v4
         with:

@@ -51,6 +51,9 @@ minimum=$(otool -l "$contents/MacOS/lyren" "$frameworks"/*.dylib | awk '$1 == "m
 plutil -insert LSMinimumSystemVersion -string "$minimum" "$contents/Info.plist"
 
 identity=${LYREN_CODESIGN_IDENTITY:--}
-codesign --force --sign "$identity" "$frameworks"/*.dylib
-codesign --force --sign "$identity" "$app"
+# Notarisation wants the hardened runtime, which loads only libraries of the same team; ad-hoc signatures have none.
+set --
+[ "$identity" = - ] || set -- --options runtime --timestamp
+codesign --force --sign "$identity" "$@" "$frameworks"/*.dylib
+codesign --force --sign "$identity" "$@" "$app"
 echo "$app"
