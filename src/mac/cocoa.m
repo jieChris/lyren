@@ -196,6 +196,9 @@ struct lymac_view {
     NSRect input;
     bool panel, keyboard;
     NSTimer *__strong input_timer;
+    // Windows: the size to come back to, held while zoomed or fullscreen.
+    NSSize normal;
+    bool held;
     // Text input.
     bool text_enabled;
     NSRect caret;
@@ -264,6 +267,9 @@ struct lymac_view {
     self.layer.contentsScale = self.window.backingScaleFactor;
     const NSSize s = self.bounds.size;
     const bool full = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    if (!owner->held) {
+        owner->normal = s;
+    }
     owner->cb.geometry(owner->cb.ctx, (int)s.width, (int)s.height, self.window.backingScaleFactor, full, !full && !owner->panel && self.window.isZoomed);
     if (!owner->panel) {
         layout_traffic_lights(self.window);
@@ -636,8 +642,23 @@ static const char *utf8(id string) {
     (void)n;
     [owner->view report_geometry];
 }
+- (void)windowWillEnterFullScreen:(NSNotification *)n {
+    (void)n;
+    owner->held = true;
+}
+- (BOOL)windowShouldZoom:(NSWindow *)w toFrame:(NSRect)frame {
+    (void)frame;
+    owner->held = !w.isZoomed;
+    return YES;
+}
+- (void)windowDidEndLiveResize:(NSNotification *)n {
+    (void)n;
+    owner->held = false;
+    [owner->view report_geometry];
+}
 - (void)windowDidExitFullScreen:(NSNotification *)n {
     (void)n;
+    owner->held = owner->window.isZoomed;
     [owner->view report_geometry];
 }
 - (void)windowDidChangeScreen:(NSNotification *)n {
@@ -743,16 +764,8 @@ void lymac_window_set_size(lymac_view *v, int width, int height) {
 }
 
 void lymac_window_normal_size(lymac_view *v, int *width, int *height) {
-    NSRect r = v->window.contentLayoutRect;
-    if (v->window.isZoomed || (v->window.styleMask & NSWindowStyleMaskFullScreen)) {
-        r = [v->window contentRectForFrameRect:NSRectFromString([NSUserDefaults.standardUserDefaults stringForKey:@"NSWindow Frame Lyren"])];
-    }
-    *width = (int)v->view.bounds.size.width;
-    *height = (int)v->view.bounds.size.height;
-    if (r.size.width > 0 && r.size.height > 0) {
-        *width = (int)r.size.width;
-        *height = (int)r.size.height;
-    }
+    *width = (int)v->normal.width;
+    *height = (int)v->normal.height;
 }
 
 void lymac_window_move(lymac_view *v) {
@@ -972,7 +985,17 @@ static void *app_ctx;
 
 static LyrenAppDelegate *app_delegate;
 
+// The app and its first window are built before the run loop, which has pools of its own. Without this one, what they
+// autorelease would live until the process ends, that window included.
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *pool);
+static void *launch_pool;
+
 static void app_run(void) {
+    if (launch_pool) {
+        objc_autoreleasePoolPop(launch_pool);
+        launch_pool = NULL;
+    }
     [NSApp run];
 }
 
@@ -1026,6 +1049,9 @@ void lymac_app_menu(const char *const *titles) {
 }
 
 void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void (*settings)(void *ctx), void *ctx) {
+    if (!launch_pool) {
+        launch_pool = objc_autoreleasePoolPush();
+    }
     app_quit = quit;
     app_reopen = reopen;
     app_settings = settings;
