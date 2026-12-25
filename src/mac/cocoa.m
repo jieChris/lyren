@@ -42,9 +42,26 @@ static const struct {
     {kVK_F7, 0xffc4}, {kVK_F8, 0xffc5}, {kVK_F9, 0xffc6}, {kVK_F10, 0xffc7}, {kVK_F11, 0xffc8}, {kVK_F12, 0xffc9},
 };
 
-// xkb keysyms: special keys by virtual key code, the rest from the character they type.
+// The character a key has on the current Latin layout, 0 for none. Input methods and other scripts type their own
+// (【 for [ in Pinyin), but shortcuts go by what is printed on the key.
+static UniChar latin_char(uint16_t code, bool shift) {
+    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    CFDataRef layout = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    UInt32 dead = 0;
+    UniChar typed[4];
+    UniCharCount length = 0;
+    if (layout) {
+        UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(layout), code, kUCKeyActionDown, shift ? shiftKey >> 8 : 0, LMGetKbdType(),
+                       kUCKeyTranslateNoDeadKeysMask, &dead, 4, &length, typed);
+    }
+    CFRelease(source);
+    return length == 1 && typed[0] > 0x20 && typed[0] != 0x7f ? typed[0] : 0;
+}
+
+// xkb keysyms: special keys by virtual key code, the rest by their Latin character.
 static uint32_t keysym_of(NSEvent *e) {
-    if (e.keyCode == kVK_Tab && (e.modifierFlags & NSEventModifierFlagShift)) {
+    const bool shift = (e.modifierFlags & NSEventModifierFlagShift) != 0;
+    if (e.keyCode == kVK_Tab && shift) {
         return 0xfe20;
     }
     for (size_t i = 0; i < sizeof special_keys / sizeof *special_keys; ++i) {
@@ -52,16 +69,8 @@ static uint32_t keysym_of(NSEvent *e) {
             return special_keys[i].keysym;
         }
     }
-    NSString *chars = e.charactersIgnoringModifiers;
-    if (chars.length == 0) {
-        return 0;
-    }
-    UTF32Char cp = 0;
-    [chars getBytes:&cp maxLength:sizeof cp usedLength:NULL encoding:NSUTF32LittleEndianStringEncoding options:0 range:NSMakeRange(0, chars.length) remainingRange:NULL];
-    if (cp < 0x20 || cp == 0x7f || (cp >= 0xf700 && cp <= 0xf8ff)) {
-        return 0;
-    }
-    return cp < 0x100 ? cp : 0x01000000 | cp;
+    const uint32_t c = latin_char(e.keyCode, shift);
+    return c < 0x100 ? c : 0x01000000 | c;
 }
 
 static void send_urls(NSArray<NSURL *> *urls, void (*cb)(void *, const char *const *, int), void *ctx) {
@@ -1131,32 +1140,23 @@ static OSStatus on_hot_key(EventHandlerCallRef next, EventRef e, void *data) {
     return noErr;
 }
 
-// The key that types a keysym on the current layout, adding Shift where the character needs it; -1 for none.
+// The key for a keysym, adding Shift where its character needs it; -1 for none.
 static int key_code_of(uint32_t keysym, uint32_t *mods) {
     for (size_t i = 0; i < sizeof special_keys / sizeof *special_keys; ++i) {
         if (special_keys[i].keysym == keysym) {
             return special_keys[i].code;
         }
     }
-    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
-    CFDataRef data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-    const UCKeyboardLayout *layout = data ? (const UCKeyboardLayout *)CFDataGetBytePtr(data) : NULL;
-    int found = -1;
-    for (uint32_t shift = 0; layout && found < 0 && shift <= mod_shift; ++shift) {
+    for (uint32_t shift = 0; shift <= mod_shift; ++shift) {
         // The keypad, which starts past the grave key, repeats characters of the main block.
-        for (UInt16 code = 0; found < 0 && code <= kVK_ANSI_Grave; ++code) {
-            UInt32 dead = 0;
-            UniChar typed[4];
-            UniCharCount length = 0;
-            UCKeyTranslate(layout, code, kUCKeyActionDown, shift ? shiftKey >> 8 : 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &length, typed);
-            if (length == 1 && typed[0] == keysym) {
-                found = code;
+        for (uint16_t code = 0; code <= kVK_ANSI_Grave; ++code) {
+            if (latin_char(code, shift != 0) == keysym) {
                 *mods |= shift;
+                return code;
             }
         }
     }
-    CFRelease(source);
-    return found;
+    return -1;
 }
 
 void lymac_hot_keys(const lymac_hot_key *keys, void (*pressed)(void *ctx, int which), void *ctx) {
