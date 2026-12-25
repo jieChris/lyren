@@ -56,6 +56,14 @@ namespace lyren::wl {
         }
     }
 
+    void Window::set_buttons_opacity(float opacity) {
+        opacity = fullscreen_ ? 1.f : opacity;
+        if (buttons_opacity_ != opacity) {
+            buttons_opacity_ = opacity;
+            lymac_window_set_buttons_opacity(view_, opacity);
+        }
+    }
+
     void Window::set_fullscreen(bool on) {
         lymac_window_fullscreen(view_, on);
     }

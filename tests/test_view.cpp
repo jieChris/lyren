@@ -2613,9 +2613,17 @@ TEST_CASE("stage fullscreen mode toggles cleanly via F11, button, Esc, and stage
     CHECK(scene.fullscreen);
     CHECK(scene.shell.stage.open());
 
+    // The way out keeps clear of the system's window buttons, as both controls do outside of it.
+    scene.ui.titlebar_start = 84;
+    scene.draw();
+    CHECK(scene.find("minimize", true)->box.x >= 84);
+
     scene.key(XKB_KEY_Escape);
     CHECK_FALSE(scene.fullscreen);
     CHECK(scene.shell.stage.open());
+    CHECK(scene.find("chevron-down", true)->box.x >= 84);
+    CHECK(scene.find("maximize", true)->box.x > scene.find("chevron-down", true)->box.x);
+    scene.ui.titlebar_start = 0;
 
     scene.key(XKB_KEY_Escape);
     CHECK_FALSE(scene.shell.stage.open());

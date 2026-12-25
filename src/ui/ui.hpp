@@ -156,7 +156,8 @@ namespace lyren::ui {
         double now = 0;
         float width = 0, height = 0;
         float toast_bottom = 24; // distance of the toast stack from the bottom edge
-        float window_radius = 0; // corner radius of the window, for the modal backdrop
+        float window_radius = 0;  // corner radius of the window, for the modal backdrop
+        float titlebar_start = 0; // where the title bar is free of the system's window buttons
 
         void begin(Painter &painter, const Theme &theme, float w, float h, double now_s, FrameInput &input);
         // Draws the modal, popups and toasts and finishes the frame.

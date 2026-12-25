@@ -73,7 +73,7 @@ namespace lyren {
         static const std::string text = [&] {
             constexpr std::array<std::pair<std::string_view, std::string_view>, 9> edits{{
                 {"close_to_background = false", "close_to_background = true"},
-                {"fullscreen = \"F11\"", "fullscreen = \"Ctrl+Super+F\""},
+                {"fullscreen = \"F11\"", "# Immersive mode on the now-playing page; the window's own fullscreen is Control+Command+F.\nfullscreen = \"F\""},
                 {"# Allow single-key", "# In bindings Ctrl is Command, Alt is Option and Super is Control.\n# Allow single-key"},
                 {"follows the desktop color-scheme portal", "follows the system appearance"},
                 {"~/.config/lyren", "~/Library/Application Support/lyren"},

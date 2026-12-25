@@ -25,6 +25,8 @@ namespace lyren {
         void show(bool open);
         void toggle_fullscreen();
         bool exit_fullscreen();
+        // The window entered or left fullscreen, which the stage turns immersive with. On macOS the window's fullscreen
+        // belongs to its green button, and the stage turns immersive within the window as it is.
         void on_window_configure(bool fullscreen);
         bool selecting() const {
             return selecting_;

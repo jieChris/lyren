@@ -77,6 +77,7 @@ void lymac_window_move(lymac_view *v); // drag the window with the mouse button 
 void lymac_window_minimize(lymac_view *v);
 // A double click on the title bar: zooms, minimizes or does nothing, as set in System Settings.
 void lymac_window_titlebar_action(lymac_view *v);
+void lymac_window_set_buttons_opacity(lymac_view *v, float opacity);
 // The theme behind the content: the look of the system's window buttons, and what shows before a frame arrives.
 void lymac_window_set_backdrop(lymac_view *v, int dark, float r, float g, float b);
 void lymac_window_fullscreen(lymac_view *v, int on);

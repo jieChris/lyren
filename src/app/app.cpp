@@ -297,9 +297,14 @@ namespace lyren {
                            },
                        .window = {.set_fullscreen =
                                       [this](bool on) {
+#ifdef __APPLE__
+                                          shell_.stage.on_window_configure(on);
+                                          request_redraw();
+#else
                                           if (window_) {
                                               window_->set_fullscreen(on);
                                           }
+#endif
                                       },
                                   .visible =
                                       [this] {
@@ -518,10 +523,12 @@ namespace lyren {
     void App::create_window() {
         wl::Window::Callbacks cb{
             .configure =
-                [this](std::optional<bool> fullscreen) {
+                [this]([[maybe_unused]] std::optional<bool> fullscreen) {
+#ifndef __APPLE__
                     if (fullscreen) {
                         shell_.stage.on_window_configure(*fullscreen);
                     }
+#endif
                     if (!window_) {
                         return;
                     }
@@ -912,6 +919,7 @@ namespace lyren {
         ui.window_radius = radius;
         ui.toast_bottom = PlayerBar::height + 12;
         ui.begin(p, frame_theme_, w, h, now, main_.input);
+        ui.titlebar_start = ui.spring(ui.id("titlebar-start"), window_->fullscreen() ? 0.f : metrics::system_buttons_w, 420.f);
         if (accent_moving) {
             ui.keep_animating();
         }
@@ -922,6 +930,10 @@ namespace lyren {
         titlebar(bar, shell_.stage.raised(ui));
         p.defer(false);
         shell_.draw(ui, area, stage_theme_);
+#ifdef __APPLE__
+        // The window buttons leave with the stage's own controls.
+        window_->set_buttons_opacity(shell_.stage.open() ? shell_.stage.chrome() : 1.f);
+#endif
         p.draw_deferred();
         ui.end();
         for (auto &a : main_.input.actions) {
@@ -966,9 +978,8 @@ namespace lyren {
                 p.text_in({mark.x + metrics::sidebar_text_x, bar.y, avail, bar.h}, "Lyren", brand_style);
             }
         } else {
-            // The folded sidebar is narrower than the system's window buttons, which fullscreen hides.
-            const float buttons = ui.spring(ui.id("system-buttons"), window_->fullscreen() ? 0.f : metrics::system_buttons_w, 420.f);
-            ui::cut_left(r, std::max(side_w, buttons));
+            // The folded sidebar is narrower than the system's window buttons.
+            ui::cut_left(r, std::max(side_w, ui.titlebar_start));
             ui::cut_right(r, metrics::shell_gap);
         }
         shell_.chrome.top_bar(ui, r, side_w + (bar.w - side_w - metrics::shell_gap) * 0.5f);

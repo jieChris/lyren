@@ -139,7 +139,7 @@ namespace lyren {
             std::string mute = "M";
             std::string stage = "L";
 #ifdef __APPLE__
-            std::string fullscreen = "Ctrl+Super+F"; // ⌃⌘F, as in the Window menu; F11 shows the desktop
+            std::string fullscreen = "F"; // immersive mode; the window's own fullscreen is ⌃⌘F
 #else
             std::string fullscreen = "F11";
 #endif

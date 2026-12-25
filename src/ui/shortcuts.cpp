@@ -27,7 +27,7 @@ namespace lyren {
             {ShortcutAction::volume_down, "Playback", "volume_down", "Volume down", true, false, &Config::Shortcuts::volume_down},
             {ShortcutAction::mute, "Playback", "mute", "Mute / Unmute", false, false, &Config::Shortcuts::mute},
             {ShortcutAction::stage, "View", "stage", "Now playing", false, false, &Config::Shortcuts::stage},
-            {ShortcutAction::fullscreen, "View", "fullscreen", "Fullscreen", false, true, &Config::Shortcuts::fullscreen},
+            {ShortcutAction::fullscreen, "View", "fullscreen", immersive_label, false, true, &Config::Shortcuts::fullscreen},
             {ShortcutAction::queue, "View", "queue", "Queue", false, false, &Config::Shortcuts::queue},
             {ShortcutAction::comments, "View", "comments", "Comments", false, false, &Config::Shortcuts::comments},
             {ShortcutAction::desktop_lyrics, "View", "desktop_lyrics", "Desktop lyrics", false, false, &Config::Shortcuts::desktop_lyrics},

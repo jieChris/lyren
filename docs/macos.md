@@ -53,9 +53,9 @@ ctest --test-dir build-macos --output-on-failure
 
 ## Differences
 
-- The traffic lights replace the app's own window buttons. `metrics::system_buttons_w` is the room they take at the start of the title bar; anything drawn there (the now-playing page, the folded sidebar's navigation) starts after it.
+- The traffic lights replace the app's own window buttons. `Ui::titlebar_start` is where the title bar is free of them; anything drawn there (the now-playing page, the folded sidebar's navigation) starts after it.
 - The defaults for fonts are the system's (SF and PingFang SC). Closing the window keeps the music playing; the Dock icon brings it back.
-- Shortcuts written as `Ctrl+…` use ⌘, `Alt` is ⌥ and `Super` is ⌃, and show as such. Fullscreen is ⌃⌘F, back and forward are ⌘[ and ⌘], settings are ⌘,. Text fields follow the system's editing keys (⌥← by word, ⌘← to the line's start, ⌘⌫, ⌃A …).
+- Shortcuts written as `Ctrl+…` use ⌘, `Alt` is ⌥ and `Super` is ⌃, and show as such. The window's fullscreen (the green button, ⌃⌘F) is separate from the now-playing page's immersive mode (its button, F), which enlarges the lyrics within the window as it is; on Linux they are one. Back and forward are ⌘[ and ⌘], settings are ⌘,. Text fields follow the system's editing keys (⌥← by word, ⌘← to the line's start, ⌘⌫, ⌃A …).
 - Config and state live in `~/Library/Application Support/lyren`, the cache in `~/Library/Caches/lyren` (the `XDG_*_HOME` variables still win). Sign-ins are stored in the login keychain under "Lyren".
 - Media keys reach Lyren once it has played something in the session; before that macOS hands them to Music.
 - Exclusive output, global shortcuts and `--toggle` / `--next` / `--open` remote commands to a running instance are not available yet, and their settings are hidden.

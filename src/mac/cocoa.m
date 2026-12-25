@@ -787,6 +787,12 @@ void lymac_window_titlebar_action(lymac_view *v) {
     }
 }
 
+void lymac_window_set_buttons_opacity(lymac_view *v, float opacity) {
+    for (NSButton *b in traffic_lights(v->window)) {
+        b.alphaValue = opacity;
+    }
+}
+
 void lymac_window_set_backdrop(lymac_view *v, int dark, float r, float g, float b) {
     v->window.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     v->window.backgroundColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];

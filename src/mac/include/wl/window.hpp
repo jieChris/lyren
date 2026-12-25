@@ -72,6 +72,8 @@ namespace lyren::wl {
         void set_fullscreen(bool on);
         // The theme behind the content, for the system's window buttons and what shows before a frame arrives.
         void set_backdrop(bool dark, const std::array<float, 3> &rgb);
+        // How far the system's window buttons show, 0..1. In fullscreen they come with the menu bar and always show.
+        void set_buttons_opacity(float opacity);
         void activate(const std::string &token, wl_surface *source = nullptr);
 
         void prepare_present();
@@ -105,6 +107,7 @@ namespace lyren::wl {
         bool maximized_ = false, fullscreen_ = false, activated_ = false;
         bool dirty_ = true;
         std::optional<std::pair<bool, std::array<float, 3>>> backdrop_;
+        float buttons_opacity_ = 1;
     };
 
 } // namespace lyren::wl

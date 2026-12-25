@@ -30,7 +30,7 @@ namespace lyren {
     namespace metrics {
         inline constexpr float titlebar_h = 48;
 #ifdef __APPLE__
-        // What the traffic lights take at the start of the title bar, with the gap after them.
+        // What the traffic lights take at the start of the title bar, with the gap after them (see Ui::titlebar_start).
         inline constexpr float system_buttons_w = 84;
 #else
         inline constexpr float system_buttons_w = 0; // the app draws its own window buttons

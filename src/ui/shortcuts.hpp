@@ -53,6 +53,14 @@ namespace lyren {
         std::string Config::Shortcuts::*member;
     };
 
+    // What ShortcutAction::fullscreen does: on macOS the stage enlarges within the window, apart from the window's own
+    // fullscreen.
+#ifdef __APPLE__
+    inline constexpr std::string_view immersive_label = "Immersive mode", immersive_exit_label = "Exit immersive mode";
+#else
+    inline constexpr std::string_view immersive_label = "Fullscreen", immersive_exit_label = "Exit fullscreen";
+#endif
+
     std::span<const ShortcutSpec> shortcut_specs();
     const ShortcutSpec &shortcut_spec(ShortcutAction action);
 
