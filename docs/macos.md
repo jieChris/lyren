@@ -41,17 +41,6 @@ cp -R build-macos/Lyren.app /Applications/
 
 The script copies the Homebrew libraries Lyren links into `Lyren.app/Contents/Frameworks` and renders the icon from `assets/lyren.svg`. The bundle runs without Homebrew, on the macOS it was built on or later: Homebrew's libraries target the system they are installed on. Without `LYREN_CODESIGN_IDENTITY` the bundle is signed ad hoc, and every rebuild then asks again for keychain access to the saved sign-ins; a stable signing identity keeps the "Always Allow" answer.
 
-### Notarised builds
-
-The macOS workflow packages the app on every run. Other Macs open it without a warning only if it is signed with a Developer ID and notarised, which the workflow does where the repository has these secrets:
-
-| Secret | Value |
-|---|---|
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | the Developer ID Application certificate with its key, a base64 `.p12`, and its password |
-| `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | an App Store Connect API key (the `.p8` text) with the Developer role |
-
-The signature shows the name of the certificate's owner to everyone who has the app.
-
 ## Tests
 
 ```sh
