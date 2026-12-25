@@ -77,7 +77,10 @@ namespace lyren::net {
         while (!text.empty()) {
             size_t end = std::min(text.find('\n'), text.size());
             std::string line(text.substr(0, end));
-            curl_easy_setopt(curl, CURLOPT_COOKIELIST, line.c_str());
+            // Older libcurl makes up a missing path.
+            if (const auto fields = cookie_fields(line); !fields[0].empty() && !fields[2].empty()) {
+                curl_easy_setopt(curl, CURLOPT_COOKIELIST, line.c_str());
+            }
             text.remove_prefix(std::min(end + 1, text.size()));
         }
         curl_slist *cookies = nullptr;
