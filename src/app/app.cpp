@@ -367,6 +367,12 @@ namespace lyren {
         display_.on_reopen = [this] {
             show_window("");
         };
+        display_.on_settings = [this] {
+            show_window("");
+            shell_.stage.show(false);
+            shell_.browser.open(Page::settings);
+            request_redraw();
+        };
         display_.on_terminate = [this] {
             save_for_exit();
         };
@@ -710,7 +716,13 @@ namespace lyren {
     }
 
     void App::apply_config() {
+        [[maybe_unused]] const bool relabel = !theme_ready_ || language() != config_.config.interface.language;
         set_language(config_.config.interface.language);
+#ifdef __APPLE__
+        if (relabel) {
+            display_.update_menu();
+        }
+#endif
         std::string errors;
         ui::Theme next = ui::Theme::from(config_.config, errors, shell_.theme_env);
         if (!theme_ready_) {
@@ -891,6 +903,10 @@ namespace lyren {
         if (floating) {
             p.shadow({0, 0, w, h}, radius, 22, frame_theme_.shadow, true);
         }
+#ifdef __APPLE__
+        // The stage is dark in every theme, and reaches under the window buttons.
+        window_->set_backdrop(frame_theme_.dark || shell_.stage.open(), {frame_theme_.bg.r, frame_theme_.bg.g, frame_theme_.bg.b});
+#endif
         p.rect({0, 0, w, h}, frame_theme_.bg, radius, floating ? frame_theme_.surface_edge(1.1f) : ui::Color{}, floating ? 1 : 0);
 
         ui.window_radius = radius;
@@ -924,13 +940,7 @@ namespace lyren {
         ui::Rect r = bar;
         const float side_w = shell_.sidebar_width(ui, bar.w);
         const float shown = std::clamp(1.f - stage * 2.5f, 0.f, 1.f);
-#ifdef __APPLE__
-        // The system's traffic lights sit over the sidebar end of the title bar.
-        const bool own_buttons = false;
-#else
-        const bool own_buttons = window_->client_side() && !window_->fullscreen();
-#endif
-        if (own_buttons) {
+        if (metrics::system_buttons_w == 0 && window_->client_side() && !window_->fullscreen()) {
             const float active = ui.anim(ui.id("win-act"), window_->activated() ? 1.f : 0.f, ui::pace::steady);
             ui::Rect ctl = ui::cut_right(r, 3 * 36 + 2 * 4 + 24);
             if (shown > 0.01f) {
@@ -956,7 +966,9 @@ namespace lyren {
                 p.text_in({mark.x + metrics::sidebar_text_x, bar.y, avail, bar.h}, "Lyren", brand_style);
             }
         } else {
-            ui::cut_left(r, side_w);
+            // The folded sidebar is narrower than the system's window buttons, which fullscreen hides.
+            const float buttons = ui.spring(ui.id("system-buttons"), window_->fullscreen() ? 0.f : metrics::system_buttons_w, 420.f);
+            ui::cut_left(r, std::max(side_w, buttons));
             ui::cut_right(r, metrics::shell_gap);
         }
         shell_.chrome.top_bar(ui, r, side_w + (bar.w - side_w - metrics::shell_gap) * 0.5f);

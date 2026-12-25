@@ -7,11 +7,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include FT_MULTIPLE_MASTERS_H
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <mutex>
 #include <ranges>
+#include <span>
 #include <string_view>
 
 #include "core/log.hpp"
@@ -20,7 +23,14 @@
 namespace lyren::text {
 
     namespace {
-        constexpr std::string_view default_mono = "SF Mono,IBM Plex Mono,Roboto Mono,Noto Sans Mono,JetBrains Mono,Adwaita Mono,monospace";
+#ifdef __APPLE__
+        // Fontconfig's generic families mean Verdana and Andale Mono here; these are the system's interface fonts.
+        constexpr std::string_view default_latin = ".SF NS,Helvetica Neue,sans-serif", default_cjk = "PingFang SC,Hiragino Sans GB,sans-serif",
+                                   default_mono = ".SF NS Mono,Menlo,monospace";
+#else
+        constexpr std::string_view default_latin = "sans-serif", default_cjk = "sans-serif",
+                                   default_mono = "SF Mono,IBM Plex Mono,Roboto Mono,Noto Sans Mono,JetBrains Mono,Adwaita Mono,monospace";
+#endif
 
         bool is_generic(std::string_view fam) {
             constexpr std::array<std::string_view, 6> names{"sans-serif", "serif", "monospace", "system-ui", "sans", "ui-sans-serif"};
@@ -56,15 +66,13 @@ namespace lyren::text {
         // Builds a Fontconfig pattern directly so '-' or ':' in family names cannot be misparsed by FcNameParse.
         Pattern make_pattern(FcConfig *cfg, std::string_view families, const char *lang, int weight, bool color = false) {
             Pattern pat{FcPatternCreate()};
-            bool added = false;
+            if (lyren::trim(families).empty()) {
+                families = lang && std::string_view(lang).starts_with("zh") ? default_cjk : default_latin;
+            }
             for (auto part : std::views::split(families, ',')) {
                 if (const auto name = lyren::trimmed({part.begin(), part.end()}); !name.empty()) {
                     FcPatternAddString(pat.get(), FC_FAMILY, reinterpret_cast<const FcChar8 *>(name.c_str()));
-                    added = true;
                 }
-            }
-            if (!added) {
-                FcPatternAddString(pat.get(), FC_FAMILY, reinterpret_cast<const FcChar8 *>("sans-serif"));
             }
             if (lang) {
                 FcPatternAddString(pat.get(), FC_LANG, reinterpret_cast<const FcChar8 *>(lang));
@@ -135,7 +143,8 @@ namespace lyren::text {
                 FcChar8 *fam = nullptr;
                 FcChar8 *file = nullptr;
                 FcCharSet *cs = nullptr;
-                if (color || symbol || FcPatternGetString(font, FC_FAMILY, 0, &fam) != FcResultMatch || !fam || !*fam ||
+                if (color || symbol || FcPatternGetString(font, FC_FAMILY, 0, &fam) != FcResultMatch || !fam || !*fam || *fam == '.' || // macOS hides system fonts under dotted names
+                   
                     FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch || !file || !*file || FcPatternGetCharSet(font, FC_CHARSET, 0, &cs) != FcResultMatch || !cs) {
                     continue;
                 }
@@ -339,6 +348,29 @@ namespace lyren::text {
         }));
     }
 
+    // Variable fonts with an optical size axis use the cut for interface text at every size, as faces are shared across
+    // sizes: SF starts at its display cut, spaced too tightly for small text.
+    static void set_text_optical_size(FT_Library library, Face &f) {
+        constexpr FT_Fixed text_size = 14 << 16;
+        FT_MM_Var *mm = nullptr;
+        if (!f.ft || FT_Get_MM_Var(f.ft, &mm) != 0) {
+            return;
+        }
+        const std::span axes(mm->axis, mm->num_axis);
+        if (const auto axis = std::ranges::find(axes, FT_MAKE_TAG('o', 'p', 's', 'z'), &FT_Var_Axis::tag); axis != axes.end()) {
+            std::vector<FT_Fixed> coords(axes.size());
+            FT_Get_Var_Design_Coordinates(f.ft, mm->num_axis, coords.data());
+            coords[static_cast<size_t>(axis - axes.begin())] = std::clamp(text_size, axis->minimum, axis->maximum);
+            FT_Set_Var_Design_Coordinates(f.ft, mm->num_axis, coords.data());
+            std::vector<float> design(coords.size());
+            std::ranges::transform(coords, design.begin(), [](FT_Fixed v) {
+                return static_cast<float>(v) / 65536.f;
+            });
+            hb_font_set_var_coords_design(f.hb, design.data(), mm->num_axis);
+        }
+        FT_Done_MM_Var(library, mm);
+    }
+
     void Fonts::open(Face &f) {
         static const uint8_t failed_sentinel = 0;
         if (f.preview) {
@@ -397,6 +429,7 @@ namespace lyren::text {
         if (instance > 0 && instance < 0x8000) {
             hb_font_set_var_named_instance(f.hb, instance - 1);
         }
+        set_text_optical_size(ft_, f);
         hb_face_destroy(face);
         hb_blob_destroy(blob);
         if (f.ft && f.upem > 0) {

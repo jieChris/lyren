@@ -150,25 +150,34 @@ void lymac_set_cursor(int cursor) {
     apply_cursor();
 }
 
+static NSArray<NSButton *> *traffic_lights(NSWindow *w) {
+    return @[ [w standardWindowButton:NSWindowCloseButton], [w standardWindowButton:NSWindowMiniaturizeButton], [w standardWindowButton:NSWindowZoomButton] ];
+}
+
+static void place(NSView *v, NSRect frame) {
+    if (!NSEqualRects(v.frame, frame)) {
+        v.frame = frame;
+    }
+}
+
 // The traffic lights, centred in the app's 48 pt title bar.
 static void layout_traffic_lights(NSWindow *w) {
-    NSButton *close = [w standardWindowButton:NSWindowCloseButton];
-    NSView *container = close.superview.superview;
-    if (!container || (w.styleMask & NSWindowStyleMaskFullScreen)) {
+    static bool busy = false; // placing them reports back here
+    NSArray<NSButton *> *lights = traffic_lights(w);
+    NSView *container = lights.firstObject.superview.superview;
+    if (busy || !container || (w.styleMask & NSWindowStyleMaskFullScreen)) {
         return;
     }
+    busy = true;
     const CGFloat bar = 48;
-    NSRect f = container.frame;
-    f.size.height = bar;
-    f.origin.y = w.frame.size.height - bar;
-    container.frame = f;
+    place(container, NSMakeRect(container.frame.origin.x, w.frame.size.height - bar, container.frame.size.width, bar));
     CGFloat x = 20;
-    for (NSButton *b in @[ close, [w standardWindowButton:NSWindowMiniaturizeButton], [w standardWindowButton:NSWindowZoomButton] ]) {
-        NSRect r = b.frame;
-        r.origin = NSMakePoint(x, (bar - r.size.height) / 2);
-        b.frame = r;
+    for (NSButton *b in lights) {
+        const NSSize size = b.frame.size;
+        place(b, NSMakeRect(x, (bar - size.height) / 2, size.width, size.height));
         x += 20;
     }
+    busy = false;
 }
 
 // The view: a CAMetalLayer, input and the input method.
@@ -257,18 +266,6 @@ struct lymac_view {
     const bool full = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     owner->cb.geometry(owner->cb.ctx, (int)s.width, (int)s.height, self.window.backingScaleFactor, full, !full && !owner->panel && self.window.isZoomed);
     if (!owner->panel) {
-        layout_traffic_lights(self.window);
-        // AppKit lays the title bar out again after a resize or a state change; follow it.
-        NSWindow *w = self.window;
-        dispatch_async(dispatch_get_main_queue(), ^{
-          layout_traffic_lights(w);
-        });
-    }
-}
-
-- (void)viewDidEndLiveResize {
-    [super viewDidEndLiveResize];
-    if (owner && !owner->panel) {
         layout_traffic_lights(self.window);
     }
 }
@@ -382,19 +379,30 @@ struct lymac_view {
 }
 
 - (void)emitKey:(NSEvent *)e text:(NSString *)text pressed:(int)pressed {
+    // Option composes the character it is typed with; it is not a shortcut then.
+    const uint32_t mods = mods_of(e.modifierFlags);
+    [self emitKey:e keysym:keysym_of(e) mods:text.length ? mods & ~(uint32_t)mod_alt : mods text:text pressed:pressed];
+}
+
+- (void)emitKey:(NSEvent *)e keysym:(uint32_t)keysym mods:(uint32_t)mods text:(NSString *)text pressed:(int)pressed {
     if (!owner) {
         return;
     }
+    owner->cb.mods(owner->cb.ctx, mods);
+    owner->cb.key(owner->cb.ctx, keysym, text.length ? text.UTF8String : "", pressed, pressed && e.isARepeat);
     owner->cb.mods(owner->cb.ctx, mods_of(e.modifierFlags));
-    owner->cb.key(owner->cb.ctx, keysym_of(e), text.length ? text.UTF8String : "", pressed, pressed && e.isARepeat);
 }
 
 - (void)keyDown:(NSEvent *)e {
     if (!owner) {
         return;
     }
-    const bool command = (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;
-    if (owner->text_enabled && !command) {
+    // In a text field, keys go through the input method and the system's key bindings. ⌘ is for shortcuts, except
+    // with the keys that move or delete.
+    const bool command = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
+    const bool editing = e.keyCode == kVK_LeftArrow || e.keyCode == kVK_RightArrow || e.keyCode == kVK_UpArrow || e.keyCode == kVK_DownArrow ||
+                         e.keyCode == kVK_Delete || e.keyCode == kVK_ForwardDelete;
+    if (owner->text_enabled && (!command || editing)) {
         handling = e;
         handled_text = false;
         was_composing = marked.length > 0;
@@ -402,7 +410,7 @@ struct lymac_view {
         handling = nil;
         return;
     }
-    NSString *chars = command ? @"" : e.characters;
+    NSString *chars = command || (e.modifierFlags & NSEventModifierFlagControl) ? @"" : e.characters;
     if (chars.length == 1 && ([chars characterAtIndex:0] < 0x20 || [chars characterAtIndex:0] == 0x7f || [chars characterAtIndex:0] >= 0xf700)) {
         chars = @"";
     }
@@ -428,15 +436,57 @@ struct lymac_view {
     return NO;
 }
 
+// The system's editing commands (⌥← by word, ⌘← to the line's start, ⌃K, a user's DefaultKeyBinding.dict ...) as the
+// keys the shared text fields know. Anything else stays the key that was pressed.
 - (void)doCommandBySelector:(SEL)selector {
-    if (!owner) {
+    static const struct {
+        const char *name;
+        uint32_t keysym, mods;
+    } commands[] = {
+        {"moveLeft:", 0xff51, 0},
+        {"moveRight:", 0xff53, 0},
+        {"moveUp:", 0xff52, 0},
+        {"moveDown:", 0xff54, 0},
+        {"moveBackward:", 0xff51, 0},
+        {"moveForward:", 0xff53, 0},
+        {"moveWordLeft:", 0xff51, mod_ctrl},
+        {"moveWordRight:", 0xff53, mod_ctrl},
+        {"moveToLeftEndOfLine:", 0xff50, 0},
+        {"moveToRightEndOfLine:", 0xff57, 0},
+        {"moveToBeginningOfLine:", 0xff50, 0},
+        {"moveToEndOfLine:", 0xff57, 0},
+        {"moveToBeginningOfParagraph:", 0xff50, 0},
+        {"moveToEndOfParagraph:", 0xff57, 0},
+        {"moveToBeginningOfDocument:", 0xff50, mod_ctrl},
+        {"moveToEndOfDocument:", 0xff57, mod_ctrl},
+        {"moveLeftAndModifySelection:", 0xff51, mod_shift},
+        {"moveRightAndModifySelection:", 0xff53, mod_shift},
+        {"moveWordLeftAndModifySelection:", 0xff51, mod_ctrl | mod_shift},
+        {"moveWordRightAndModifySelection:", 0xff53, mod_ctrl | mod_shift},
+        {"moveToLeftEndOfLineAndModifySelection:", 0xff50, mod_shift},
+        {"moveToRightEndOfLineAndModifySelection:", 0xff57, mod_shift},
+        {"moveToBeginningOfDocumentAndModifySelection:", 0xff50, mod_ctrl | mod_shift},
+        {"moveToEndOfDocumentAndModifySelection:", 0xff57, mod_ctrl | mod_shift},
+        {"deleteBackward:", 0xff08, 0},
+        {"deleteForward:", 0xffff, 0},
+        {"deleteWordBackward:", 0xff08, mod_ctrl},
+        {"deleteWordForward:", 0xffff, mod_ctrl},
+        {"deleteToBeginningOfLine:", 0xff08, mod_ctrl | mod_shift},
+        {"deleteToEndOfLine:", 0xffff, mod_ctrl | mod_shift},
+        {"deleteToEndOfParagraph:", 0xffff, mod_ctrl | mod_shift},
+    };
+    if (!owner || !handling) {
         return;
     }
-    (void)selector;
-    if (handling) {
-        handled_text = true;
-        [self emitKey:handling text:@"" pressed:1];
+    handled_text = true;
+    const char *name = sel_getName(selector);
+    for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {
+        if (strcmp(name, commands[i].name) == 0) {
+            [self emitKey:handling keysym:commands[i].keysym mods:commands[i].mods text:@"" pressed:1];
+            return;
+        }
     }
+    [self emitKey:handling text:@"" pressed:1];
 }
 
 static const char *utf8(id string) {
@@ -553,6 +603,7 @@ static const char *utf8(id string) {
 @implementation LyrenWindowDelegate {
   @public
     lymac_view *owner;
+    bool relayout_queued;
 }
 - (BOOL)windowShouldClose:(NSWindow *)w {
     (void)w;
@@ -566,6 +617,20 @@ static const char *utf8(id string) {
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
     owner->cb.focus(owner->cb.ctx, 0);
+}
+// AppKit lays the title bar out again on a resize, a new title, a change of appearance and more; follow each time.
+// A button ignores being placed while AppKit moves it, so the last one is placed once AppKit is done.
+- (void)titlebarChanged:(NSNotification *)n {
+    (void)n;
+    NSWindow *w = owner->window;
+    layout_traffic_lights(w);
+    if (!relayout_queued) {
+        relayout_queued = true;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          self->relayout_queued = false;
+          layout_traffic_lights(w);
+        });
+    }
 }
 - (void)windowDidEnterFullScreen:(NSNotification *)n {
     (void)n;
@@ -612,6 +677,12 @@ static lymac_view *view_new(const lymac_callbacks *cb, NSWindow *window, bool pa
     return o;
 }
 
+static bool interactive = false;
+
+void lymac_app_interactive(void) {
+    interactive = true;
+}
+
 lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height) {
     NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
@@ -626,24 +697,41 @@ lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height) {
     w.tabbingMode = NSWindowTabbingModeDisallowed;
     w.acceptsMouseMovedEvents = YES;
     lymac_view *v = view_new(cb, w, false);
+    for (NSButton *b in traffic_lights(w)) {
+        [NSNotificationCenter.defaultCenter addObserver:v->delegate selector:@selector(titlebarChanged:) name:NSViewFrameDidChangeNotification object:b];
+    }
+    NSView *container = traffic_lights(w).firstObject.superview.superview;
+    container.postsFrameChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:v->delegate selector:@selector(titlebarChanged:) name:NSViewFrameDidChangeNotification object:container];
     [w center];
-    w.frameAutosaveName = @"Lyren";
+    if (interactive) {
+        w.frameAutosaveName = @"Lyren";
+    }
     [w makeFirstResponder:v->view];
     [v->view report_geometry];
     return v;
 }
 
 void lymac_view_show(lymac_view *v) {
-    if (!v->panel) {
-        [v->window makeKeyAndOrderFront:nil];
-    } else if (v->keyboard) {
-        [NSApp activate];
-        [v->window makeKeyAndOrderFront:nil];
-        [v->window makeFirstResponder:v->view];
-    } else {
-        [v->window orderFrontRegardless];
-    }
-    [v->view report_geometry];
+    LyrenView *view = v->view;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      lymac_view *o = view->owner;
+      if (!o) {
+          return; // closed before it ever showed
+      }
+      if (!interactive) {
+          [o->window orderFrontRegardless];
+      } else if (!o->panel) {
+          [o->window makeKeyAndOrderFront:nil];
+      } else if (o->keyboard) {
+          [NSApp activate];
+          [o->window makeKeyAndOrderFront:nil];
+          [o->window makeFirstResponder:o->view];
+      } else {
+          [o->window orderFrontRegardless];
+      }
+      [o->view report_geometry];
+    });
 }
 
 void lymac_window_set_title(lymac_view *v, const char *title) {
@@ -677,8 +765,18 @@ void lymac_window_minimize(lymac_view *v) {
     [v->window miniaturize:nil];
 }
 
-void lymac_window_zoom(lymac_view *v) {
-    [v->window zoom:nil];
+void lymac_window_titlebar_action(lymac_view *v) {
+    NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+    if ([action isEqualToString:@"Minimize"]) {
+        [v->window performMiniaturize:nil];
+    } else if (![action isEqualToString:@"None"]) {
+        [v->window performZoom:nil];
+    }
+}
+
+void lymac_window_set_backdrop(lymac_view *v, int dark, float r, float g, float b) {
+    v->window.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    v->window.backgroundColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
 }
 
 void lymac_window_fullscreen(lymac_view *v, int on) {
@@ -761,6 +859,7 @@ void lymac_view_free(lymac_view *v) {
     [v->link invalidate];
     v->view->owner = NULL;
     v->window.delegate = nil;
+    [NSNotificationCenter.defaultCenter removeObserver:v->delegate];
     [v->window orderOut:nil];
     [v->window close];
     v->input_timer = nil;
@@ -842,6 +941,7 @@ char *lymac_clipboard_get_text(void) {
 
 static void (*app_quit)(void *);
 static void (*app_reopen)(void *);
+static void (*app_settings)(void *);
 static void *app_ctx;
 
 @implementation LyrenAppDelegate
@@ -860,7 +960,13 @@ static void *app_ctx;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     (void)n;
-    [NSApp activate];
+    if (interactive) {
+        [NSApp activate];
+    }
+}
+- (void)openSettings:(id)sender {
+    (void)sender;
+    app_settings(app_ctx);
 }
 @end
 
@@ -891,39 +997,43 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     return i;
 }
 
-void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void *ctx) {
-    app_quit = quit;
-    app_reopen = reopen;
-    app_ctx = ctx;
-    [NSApplication sharedApplication];
-    NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
-    app_delegate = [LyrenAppDelegate new];
-    NSApp.delegate = app_delegate;
-
+void lymac_app_menu(const char *const *titles) {
+    const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     NSMenu *bar = [NSMenu new];
     NSMenu *app = [[NSMenu alloc] initWithTitle:@"Lyren"];
-    [app addItem:item(@"About Lyren", @selector(orderFrontStandardAboutPanel:), @"", 0)];
+    [app addItem:item(@(titles[lymac_menu_about]), @selector(orderFrontStandardAboutPanel:), @"", 0)];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItem:item(@"Hide Lyren", @selector(hide:), @"h", NSEventModifierFlagCommand)];
-    [app addItem:item(@"Hide Others", @selector(hideOtherApplications:), @"h", NSEventModifierFlagCommand | NSEventModifierFlagOption)];
-    [app addItem:item(@"Show All", @selector(unhideAllApplications:), @"", 0)];
+    [app addItem:item(@(titles[lymac_menu_settings]), @selector(openSettings:), @",", cmd)];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItem:item(@"Quit Lyren", @selector(terminate:), @"q", NSEventModifierFlagCommand)];
-    NSMenuItem *app_item = [NSMenuItem new];
-    app_item.submenu = app;
-    [bar addItem:app_item];
-    NSMenu *window = [[NSMenu alloc] initWithTitle:@"Window"];
-    [window addItem:item(@"Minimize", @selector(performMiniaturize:), @"m", NSEventModifierFlagCommand)];
-    [window addItem:item(@"Zoom", @selector(performZoom:), @"", 0)];
-    [window addItem:item(@"Close", @selector(performClose:), @"w", NSEventModifierFlagCommand)];
+    [app addItem:item(@(titles[lymac_menu_hide]), @selector(hide:), @"h", cmd)];
+    [app addItem:item(@(titles[lymac_menu_hide_others]), @selector(hideOtherApplications:), @"h", cmd | NSEventModifierFlagOption)];
+    [app addItem:item(@(titles[lymac_menu_show_all]), @selector(unhideAllApplications:), @"", 0)];
+    [app addItem:NSMenuItem.separatorItem];
+    [app addItem:item(@(titles[lymac_menu_quit]), @selector(terminate:), @"q", cmd)];
+    NSMenu *window = [[NSMenu alloc] initWithTitle:@(titles[lymac_menu_window])];
+    [window addItem:item(@(titles[lymac_menu_minimize]), @selector(performMiniaturize:), @"m", cmd)];
+    [window addItem:item(@(titles[lymac_menu_zoom]), @selector(performZoom:), @"", 0)];
+    [window addItem:item(@(titles[lymac_menu_close]), @selector(performClose:), @"w", cmd)];
     [window addItem:NSMenuItem.separatorItem];
-    [window addItem:item(@"Enter Full Screen", @selector(toggleFullScreen:), @"f", NSEventModifierFlagCommand | NSEventModifierFlagControl)];
-    NSMenuItem *window_item = [NSMenuItem new];
-    window_item.submenu = window;
-    [bar addItem:window_item];
+    [window addItem:item(@(titles[lymac_menu_fullscreen]), @selector(toggleFullScreen:), @"f", cmd | NSEventModifierFlagControl)];
+    for (NSMenu *menu in @[ app, window ]) {
+        NSMenuItem *holder = [NSMenuItem new];
+        holder.submenu = menu;
+        [bar addItem:holder];
+    }
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = window;
+}
 
+void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void (*settings)(void *ctx), void *ctx) {
+    app_quit = quit;
+    app_reopen = reopen;
+    app_settings = settings;
+    app_ctx = ctx;
+    [NSApplication sharedApplication];
+    NSApp.activationPolicy = interactive ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
+    app_delegate = [LyrenAppDelegate new];
+    NSApp.delegate = app_delegate;
     lymac_app_run = app_run;
     lymac_app_stop = app_stop;
     [NSApp finishLaunching];

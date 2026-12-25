@@ -250,7 +250,12 @@ TEST_CASE("shortcut parsing, capture, symbol shift normalization, and single-key
     const auto prev = parse_shortcut("ctrl+left");
     REQUIRE(prev.has_value());
     CHECK(format_shortcut(*prev, false) == "Ctrl+Left");
+#ifdef __APPLE__
+    CHECK(format_shortcut(*prev, true) == "⌘←");
+    CHECK(format_shortcut(*parse_shortcut("Ctrl+Alt+Shift+Super+F"), true) == "⌃⌥⇧⌘F");
+#else
     CHECK(format_shortcut(*prev, true) == "Ctrl+←");
+#endif
     CHECK_FALSE(is_single_key(*prev));
 
     // Shifted punctuation like '?' normalizes away Shift during capture and matching, while Shift+M stays distinct from M.
@@ -290,8 +295,13 @@ TEST_CASE("shortcut parsing, capture, symbol shift normalization, and single-key
     CHECK(*upper_umlaut == *a_umlaut);
 
     // Structural navigation/selection keys are reserved; combinations with extra modifiers remain assignable.
+#ifdef __APPLE__
+    CHECK(is_reserved_shortcut(*parse_shortcut("Ctrl+[")));
+    CHECK(is_reserved_shortcut(*parse_shortcut("Ctrl+]")));
+#else
     CHECK(is_reserved_shortcut(*parse_shortcut("Alt+Left")));
     CHECK(is_reserved_shortcut(*parse_shortcut("Alt+Right")));
+#endif
     CHECK(is_reserved_shortcut(*parse_shortcut("Ctrl+A")));
     CHECK(is_reserved_shortcut(*parse_shortcut("Enter")));
     CHECK_FALSE(is_reserved_shortcut(*parse_shortcut("Ctrl+Alt+Left")));
@@ -303,16 +313,17 @@ TEST_CASE("shortcut parsing, capture, symbol shift normalization, and single-key
     CHECK_FALSE(capture_shortcut({.keysym = XKB_KEY_Escape, .mods = 0, .pressed = true}).has_value());
     CHECK_FALSE(parse_shortcut("NotAMod+A").has_value());
 
+    const std::string ctrl_f = format_shortcut(*parse_shortcut("Ctrl+F"), true), ctrl_k = format_shortcut(*parse_shortcut("Ctrl+K"), true);
     Config::Shortcuts sc;
     CHECK(ShortcutMap::from(sc).search_hint == "/");
     sc.single_key = false;
-    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+F");
+    CHECK(ShortcutMap::from(sc).search_hint == ctrl_f);
     sc.mute = "Ctrl+F";
-    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+K");
+    CHECK(ShortcutMap::from(sc).search_hint == ctrl_k);
     sc.stage = "Ctrl+K";
     CHECK(ShortcutMap::from(sc).search_hint.empty());
     sc.search = "Ctrl+K";
-    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+K");
+    CHECK(ShortcutMap::from(sc).search_hint == ctrl_k);
     sc.search.clear();
     CHECK(ShortcutMap::from(sc).search_hint.empty());
 }

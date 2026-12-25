@@ -586,13 +586,22 @@ namespace lyren {
                 std::array<std::string_view, 5> keys;
                 std::string_view label;
             };
+#ifdef __APPLE__
+            constexpr std::string_view ctrl_cap = "⌘", shift_cap = "⇧";
+            constexpr FixedEntry history{{"⌘", "+", "[", "/", "]"}, "Back / Forward"};
+            constexpr bool remote_cli = false; // a running instance takes no commands yet
+#else
+            constexpr std::string_view ctrl_cap = "Ctrl", shift_cap = "Shift";
+            constexpr FixedEntry history{{"Alt", "+", "←", "/", "→"}, "Back / Forward"};
+            constexpr bool remote_cli = true;
+#endif
             static constexpr std::array<FixedEntry, 7> fixed_nav{{
-                {{"Alt", "+", "←", "/", "→"}, "Back / Forward"},
+                history,
                 {{"Enter"}, "Play selected"},
-                {{"Shift", "+", "↑", "/", "↓"}, "Extend selection"},
+                {{shift_cap, "+", "↑", "/", "↓"}, "Extend selection"},
                 {{"Home", "/", "End"}, "First / last song"},
                 {{"PgUp", "/", "PgDn"}, "Previous / next page"},
-                {{"Ctrl", "+", "A"}, "Select all songs"},
+                {{ctrl_cap, "+", "A"}, "Select all songs"},
                 {{"Esc"}, "Close / Cancel"},
             }};
             struct CliCmd {
@@ -616,9 +625,10 @@ namespace lyren {
             const bool has_portal = global_shortcuts != nullptr;
             const float portal_h = has_portal ? 42.f : 0.f;
             const float cli_h = static_cast<float>(cli_cmds.size()) * (cli_row_h + 6.f) - 6.f;
-            const float global_h = group_h + portal_h + 22.f + cli_h;
+            const bool has_global = has_portal || remote_cli;
+            const float global_h = has_global ? gap + group_h + portal_h + (remote_cli ? 22.f + cli_h : 0.f) : 0.f;
             const float left_h = playback_h + gap + view_h;
-            const float right_h = nav_h + gap + global_h;
+            const float right_h = nav_h + global_h;
             const float total_h = two_col ? std::max(left_h, right_h) : left_h + gap + right_h;
 
             u.resize_modal(std::min(two_col ? 700.f : 480.f, u.width - 40), std::min(u.height - 56, total_h + 150));
@@ -688,7 +698,11 @@ namespace lyren {
                 }
             };
 
-            auto draw_global = [&](float gx, float &gy, float gw) {
+            auto draw_global = [&](float gx, float gy, float gw) {
+                if (!has_global) {
+                    return;
+                }
+                gy += gap;
                 u.label({gx, gy, gw, group_h}, lyren::tr("Global control"), head_st);
                 gy += group_h;
                 if (has_portal) {
@@ -708,6 +722,9 @@ namespace lyren {
                         global_shortcuts->configure();
                     }
                     gy += portal_h;
+                }
+                if (!remote_cli) {
+                    return;
                 }
                 u.label({gx, gy, gw, 20}, lyren::tr("CLI commands (for Sway, Niri, or custom keybinds)"), t.style(ui::type::micro, t.faint()));
                 gy += 22;
@@ -749,7 +766,6 @@ namespace lyren {
                 draw_group("View", view.x, ly, col_w, false);
                 p.rect({view.x + col_w + col_gap / 2, top_y + 4, 1, total_h - 8}, t.line(0.45f));
                 draw_group("Navigation", view.x + col_w + col_gap, ry, col_w, true);
-                ry += gap;
                 draw_global(view.x + col_w + col_gap, ry, col_w);
             } else {
                 float y = top_y;
@@ -758,7 +774,6 @@ namespace lyren {
                 draw_group("View", view.x, y, content_w, false);
                 y += gap;
                 draw_group("Navigation", view.x, y, content_w, true);
-                y += gap;
                 draw_global(view.x, y, content_w);
             }
             u.end_scroll();
@@ -824,10 +839,8 @@ namespace lyren {
                 tracks.clear_filter();
             } else if (escape && browser.selection().selected >= 0) {
                 browser.selection().selected = -1;
-            } else if (mods == wl::mod_alt && key->keysym == XKB_KEY_Left) {
-                back();
-            } else if (mods == wl::mod_alt && key->keysym == XKB_KEY_Right) {
-                forward();
+            } else if (const int step = history_step({key->keysym, mods}); step != 0) {
+                step < 0 ? back() : forward();
             } else if (match(ShortcutAction::fullscreen)) {
                 stage.toggle_fullscreen();
             } else if (!stage.open() && match(ShortcutAction::search)) {

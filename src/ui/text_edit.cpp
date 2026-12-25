@@ -118,6 +118,15 @@ namespace lyren::ui {
         cursor = anchor = from;
     }
 
+    // The line's start before i, or the break itself when i is already there.
+    static size_t line_start(std::string_view s, size_t i) {
+        return s[i - 1] == '\n' ? i - 1 : s.rfind('\n', i - 1) + 1;
+    }
+
+    static size_t line_end(std::string_view s, size_t i) {
+        return s[i] == '\n' ? i + 1 : std::min(s.find('\n', i), s.size());
+    }
+
     TextEdit::Key TextEdit::apply(std::string &text, const wl::KeyEvent &k, std::string &copied, bool multiline) {
         bool ctrl = k.mods & wl::mod_ctrl, shift = k.mods & wl::mod_shift;
         switch (k.keysym) {
@@ -149,7 +158,7 @@ namespace lyren::ui {
                 if (has_selection()) {
                     erase(text, lo(), hi());
                 } else if (cursor > 0) {
-                    erase(text, ctrl ? word_left(text, cursor) : utf8::prev(text, cursor), cursor);
+                    erase(text, ctrl && shift ? line_start(text, cursor) : ctrl ? word_left(text, cursor) : utf8::prev(text, cursor), cursor);
                 }
                 return Key::edited;
             case XKB_KEY_Delete:
@@ -157,7 +166,7 @@ namespace lyren::ui {
                 if (has_selection()) {
                     erase(text, lo(), hi());
                 } else if (cursor < text.size()) {
-                    erase(text, cursor, ctrl ? word_right(text, cursor) : utf8::next(text, cursor));
+                    erase(text, cursor, ctrl && shift ? line_end(text, cursor) : ctrl ? word_right(text, cursor) : utf8::next(text, cursor));
                 }
                 return Key::edited;
             case XKB_KEY_Return:

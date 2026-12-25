@@ -58,14 +58,17 @@ namespace lyren {
 
     bool is_modifier_keysym(uint32_t keysym);
     bool is_single_key(Shortcut s);
-    // Structural bindings (Alt+Left/Right, Ctrl+A, bare Enter/Esc) that cannot be assigned to customizable actions.
+    // Back and forward: Alt+Left/Right, or ⌘[ and ⌘] on macOS. Returns -1, 1 or 0 for any other key.
+    int history_step(Shortcut s);
+    // Structural bindings (back / forward, Ctrl+A, bare Enter/Esc) that cannot be assigned to customizable actions.
     bool is_reserved_shortcut(Shortcut s);
 
     // Parses a human-readable keybinding such as "Ctrl+Left", "Space", "F11", or "?".
     std::optional<Shortcut> parse_shortcut(std::string_view spec);
     // Captures a binding from a live Wayland key press; returns nullopt for bare modifiers or Escape.
     std::optional<Shortcut> capture_shortcut(const wl::KeyEvent &e);
-    // Formats a binding as canonical TOML text (display = false) or UI keycap labels (display = true).
+    // Formats a binding as canonical TOML text (display = false) or UI keycap labels (display = true; ⌃⌥⇧⌘ on macOS,
+    // where Command reports as Ctrl and Control as Super).
     std::string format_shortcut(Shortcut s, bool display = false);
 
     bool matches_shortcut(Shortcut binding, const wl::KeyEvent &e, bool single_key_enabled);

@@ -65,7 +65,35 @@ namespace lyren {
     };
 
     std::string_view default_config_text() {
-        return {reinterpret_cast<const char *>(default_config), sizeof default_config};
+        constexpr auto shared = [] {
+            return std::string_view(reinterpret_cast<const char *>(default_config), sizeof default_config);
+        };
+#ifdef __APPLE__
+        // The shared file, with the defaults and hints that differ here.
+        static const std::string text = [&] {
+            constexpr std::array<std::pair<std::string_view, std::string_view>, 9> edits{{
+                {"close_to_background = false", "close_to_background = true"},
+                {"fullscreen = \"F11\"", "fullscreen = \"Ctrl+Super+F\""},
+                {"# Allow single-key", "# In bindings Ctrl is Command, Alt is Option and Super is Control.\n# Allow single-key"},
+                {"follows the desktop color-scheme portal", "follows the system appearance"},
+                {"~/.config/lyren", "~/Library/Application Support/lyren"},
+                {"Preferred PipeWire audio output node.name", "Preferred audio output device UID"},
+                {"Claim the PipeWire output sink exclusively", "Not available on macOS: claim the output exclusively"},
+                {"Request PipeWire to switch graph sample rate", "Switch the output device's sample rate"},
+                {" (e.g. \"DP-1\", \"eDP-1\"); empty follows the compositor default", "; empty uses the main display"},
+            }};
+            std::string out(shared());
+            for (const auto &[from, to] : edits) {
+                for (size_t at = 0; (at = out.find(from, at)) != std::string::npos; at += to.size()) {
+                    out.replace(at, from.size(), to);
+                }
+            }
+            return out;
+        }();
+        return text;
+#else
+        return shared();
+#endif
     }
 
     std::expected<Config, std::string> parse_config(std::string_view toml) {

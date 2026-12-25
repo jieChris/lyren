@@ -1,7 +1,9 @@
 #include "wl/display.hpp"
 
+#include <algorithm>
 #include <array>
 
+#include "core/i18n.hpp"
 #include "core/loop.hpp"
 #include "mac/cocoa.h"
 #include "wl/clipboard.hpp"
@@ -25,6 +27,11 @@ namespace lyren::wl {
                     fn();
                 }
             },
+            [](void *self) {
+                if (auto &fn = static_cast<Display *>(self)->on_settings) {
+                    fn();
+                }
+            },
             this);
         update_outputs();
         lymac_watch_screens(
@@ -39,6 +46,18 @@ namespace lyren::wl {
     }
 
     Display::~Display() = default;
+
+    void Display::update_menu() {
+        // In the order of lymac_menu_*.
+        const std::array<std::string, lymac_menu_count> titles{
+            std::string(tr("About Lyren")), std::string(tr("Settings...")), std::string(tr("Hide Lyren")), std::string(tr("Hide others")),
+            std::string(tr("Show all")),    std::string(tr("Quit Lyren")),  std::string(tr("Window")),     std::string(tr("Minimize")),
+            std::string(tr("Zoom")),        std::string(tr("Close window")), std::string(tr("Toggle fullscreen")),
+        };
+        std::array<const char *, lymac_menu_count> raw;
+        std::ranges::transform(titles, raw.begin(), &std::string::c_str);
+        lymac_app_menu(raw.data());
+    }
 
     void Display::update_outputs() {
         std::array<lymac_screen, 16> screens;

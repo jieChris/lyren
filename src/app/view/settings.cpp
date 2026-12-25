@@ -1188,7 +1188,7 @@ namespace lyren {
                 unavailable = lyren::trf("{} (unavailable)", current_dev);
                 display_dev = unavailable;
             }
-            if (auto pill = rows.picker("audio-output", lyren::tr("Output device"), lyren::tr("PipeWire audio playback sink"), display_dev, true, false, 220.f)) {
+            if (auto pill = rows.picker("audio-output", lyren::tr("Output device"), lyren::tr("Where the music plays"), display_dev, true, false, 220.f)) {
                 std::vector<ui::MenuItem> menu;
                 menu.push_back({.label = std::string(lyren::tr("System default")),
                                 .action =
@@ -1207,11 +1207,13 @@ namespace lyren {
                 ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
             }
         }
-        const bool exclusive_now = env_.config.playback.exclusive;
-        rows.bool_setting("exclusive-mode", lyren::tr("Exclusive mode"), lyren::tr("Use the output sink exclusively while playing; releases on pause"), exclusive_now, "playback",
-                          "exclusive", false, false);
+        const bool exclusive_now = audio::exclusive_supported && env_.config.playback.exclusive;
+        if (audio::exclusive_supported) {
+            rows.bool_setting("exclusive-mode", lyren::tr("Exclusive mode"), lyren::tr("Use the output sink exclusively while playing; releases on pause"), exclusive_now,
+                              "playback", "exclusive", false, false);
+        }
         rows.bool_setting("rate-passthrough", lyren::tr("Match track sample rate"),
-                          exclusive_now ? lyren::tr("Included with exclusive mode") : lyren::tr("Request PipeWire to follow each track's sample rate"),
+                          exclusive_now ? lyren::tr("Included with exclusive mode") : lyren::tr("Switch the output to each track's sample rate"),
                           exclusive_now || env_.config.playback.rate_passthrough, "playback", "rate_passthrough", false, false, !exclusive_now);
         {
             const std::array<std::string_view, 5> cf_labels{lyren::tr("Off"), "2s", "4s", "6s", "8s"};
@@ -1795,11 +1797,13 @@ namespace lyren {
                 ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
             }
         }
+#ifndef __APPLE__ // Metal offers one GPU
         const std::array gpus{lyren::tr("Integrated"), lyren::tr("Dedicated")};
         int gpu = static_cast<int>(env_.config.gpu.device);
         if (rows.segmented("gpu", lyren::tr("Graphics"), lyren::tr("Takes effect after a restart"), gpus, gpu, false, false)) {
             shell_.set_setting("gpu", "device", gpu == 0 ? "\"integrated\"" : "\"discrete\"");
         }
+#endif
         rows.bool_setting("close-to-background", lyren::tr("Close to background"), lyren::tr("Keep playing in the background when the window closes"),
                           env_.config.interface.close_to_background, "interface", "close_to_background", false, false);
         rows.bool_setting("check-updates", lyren::tr("Automatic update checks"), lyren::tr("Check GitHub Releases for new versions on startup"),
@@ -1832,7 +1836,7 @@ namespace lyren {
                 });
             });
         }
-        if (rows.button("shortcuts", lyren::tr("Keyboard shortcuts"), lyren::tr("Customize bindings, single-key toggle, and CLI commands"), lyren::tr("Open"), "keyboard", false,
+        if (rows.button("shortcuts", lyren::tr("Keyboard shortcuts"), lyren::tr("Customize bindings and single-key shortcuts"), lyren::tr("Open"), "keyboard", false,
                         false)) {
             shell_.show_shortcuts(ui);
         }

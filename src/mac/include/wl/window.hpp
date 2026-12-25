@@ -1,6 +1,7 @@
 #pragma once
 // The main window as an NSWindow with a full-size content view (see src/wl/window.hpp). The system draws the
 // traffic lights, shadow and rounded corners, so there is no shadow margin; the app's title bar still moves it.
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -66,8 +67,11 @@ namespace lyren::wl {
         void set_size(int width, int height);
         void show_menu(int, int) {}
         void minimize();
+        // The title bar's double click, which System Settings may turn into minimize or nothing.
         void toggle_maximize();
         void set_fullscreen(bool on);
+        // The theme behind the content, for the system's window buttons and what shows before a frame arrives.
+        void set_backdrop(bool dark, const std::array<float, 3> &rgb);
         void activate(const std::string &token, wl_surface *source = nullptr);
 
         void prepare_present();
@@ -100,6 +104,7 @@ namespace lyren::wl {
         int width_, height_;
         bool maximized_ = false, fullscreen_ = false, activated_ = false;
         bool dirty_ = true;
+        std::optional<std::pair<bool, std::array<float, 3>>> backdrop_;
     };
 
 } // namespace lyren::wl

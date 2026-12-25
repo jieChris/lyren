@@ -46,7 +46,14 @@ namespace lyren::wl {
     }
 
     void Window::toggle_maximize() {
-        lymac_window_zoom(view_);
+        lymac_window_titlebar_action(view_);
+    }
+
+    void Window::set_backdrop(bool dark, const std::array<float, 3> &rgb) {
+        if (backdrop_ != std::pair{dark, rgb}) {
+            backdrop_ = {dark, rgb};
+            lymac_window_set_backdrop(view_, dark, rgb[0], rgb[1], rgb[2]);
+        }
     }
 
     void Window::set_fullscreen(bool on) {

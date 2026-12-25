@@ -138,7 +138,7 @@ TEST_CASE("system font enumeration, per-role routing, and bounded preview faces"
         CHECK(la != zh);
         CHECK(fonts.face(la).path == latin->path);
         CHECK(fonts.face(la).index == latin->index);
-        const auto &mixed = shaper.shape("Lyren 弦间");
+        const auto &mixed = shaper.shape("Lyren 弦中");
         REQUIRE(mixed.glyphs.size() >= 8);
         CHECK(mixed.glyphs.front().face == la);
         CHECK(mixed.glyphs.back().face == zh);

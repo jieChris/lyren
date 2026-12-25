@@ -187,6 +187,15 @@ namespace lyren {
         return s.valid() && (s.mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) == 0 && !is_function_keysym(s.keysym);
     }
 
+    int history_step(Shortcut s) {
+#ifdef __APPLE__
+        constexpr Shortcut back{XKB_KEY_bracketleft, wl::mod_ctrl}, forward{XKB_KEY_bracketright, wl::mod_ctrl};
+#else
+        constexpr Shortcut back{XKB_KEY_Left, wl::mod_alt}, forward{XKB_KEY_Right, wl::mod_alt};
+#endif
+        return s == back ? -1 : s == forward ? 1 : 0;
+    }
+
     bool is_reserved_shortcut(Shortcut s) {
         if (!s.valid()) {
             return false;
@@ -198,10 +207,7 @@ namespace lyren {
         if (mods == wl::mod_ctrl && s.keysym == XKB_KEY_a) {
             return true;
         }
-        if (mods == wl::mod_alt && (s.keysym == XKB_KEY_Left || s.keysym == XKB_KEY_Right)) {
-            return true;
-        }
-        return false;
+        return history_step({s.keysym, mods}) != 0;
     }
 
     std::optional<Shortcut> parse_shortcut(std::string_view spec) {
@@ -263,18 +269,18 @@ namespace lyren {
         if (!s.valid()) {
             return {};
         }
+        using Mod = std::pair<uint32_t, std::string_view>;
+        constexpr std::array<Mod, 4> names{{{wl::mod_ctrl, "Ctrl+"}, {wl::mod_alt, "Alt+"}, {wl::mod_shift, "Shift+"}, {wl::mod_super, "Super+"}}};
+#ifdef __APPLE__
+        constexpr std::array<Mod, 4> labels{{{wl::mod_super, "⌃"}, {wl::mod_alt, "⌥"}, {wl::mod_shift, "⇧"}, {wl::mod_ctrl, "⌘"}}};
+#else
+        constexpr auto labels = names;
+#endif
         std::string out;
-        if (s.mods & wl::mod_ctrl) {
-            out += "Ctrl+";
-        }
-        if (s.mods & wl::mod_alt) {
-            out += "Alt+";
-        }
-        if (s.mods & wl::mod_shift) {
-            out += "Shift+";
-        }
-        if (s.mods & wl::mod_super) {
-            out += "Super+";
+        for (const auto &[mod, name] : display ? labels : names) {
+            if (s.mods & mod) {
+                out += name;
+            }
         }
         for (const auto &k : named_keys) {
             if (k.sym == s.keysym) {
@@ -328,9 +334,9 @@ namespace lyren {
         if (search.key && (map.single_key || !is_single_key(*search.key))) {
             map.search_hint = search.label;
         } else if (map.search_alias({.keysym = XKB_KEY_f, .mods = wl::mod_ctrl})) {
-            map.search_hint = "Ctrl+F";
+            map.search_hint = format_shortcut({XKB_KEY_f, wl::mod_ctrl}, true);
         } else if (map.search_alias({.keysym = XKB_KEY_k, .mods = wl::mod_ctrl})) {
-            map.search_hint = "Ctrl+K";
+            map.search_hint = format_shortcut({XKB_KEY_k, wl::mod_ctrl}, true);
         }
         return map;
     }

@@ -8,6 +8,13 @@
     <string>Lyren</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.huxint.lyren</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>lyren</string>
     <key>CFBundleIconFile</key>

@@ -32,7 +32,7 @@ namespace lyren::test {
             REQUIRE(fd_ >= 0);
             sockaddr_in address{.sin_family = AF_INET, .sin_addr = {.s_addr = htonl(INADDR_LOOPBACK)}};
             REQUIRE(bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0);
-            REQUIRE(listen(fd_, 4) == 0);
+            REQUIRE(listen(fd_, SOMAXCONN) == 0); // macOS refuses what a short backlog cannot hold
             socklen_t size = sizeof address;
             REQUIRE(getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &size) == 0);
             url_ = std::format("http://127.0.0.1:{}", ntohs(address.sin_port));

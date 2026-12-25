@@ -841,16 +841,17 @@ namespace lyren {
         if (const float head_k = smooth01((k - 0.6f) / 0.4f) * chrome_; head_k > 0.005f) {
             Fade head_fade(p, head_k);
             ui::Enabled head_live(ui, head_k >= 0.5f, 1.f);
-            // Immersive fullscreen keeps only the way out of it, sliding into the close button's place.
+            // Immersive fullscreen keeps only the way out of it, sliding into the corner.
             const float top_y = window.y + (metrics::titlebar_h - 30.f) * 0.5f;
+            constexpr float corner = 25, lead = std::max(corner, metrics::system_buttons_w);
             if (const float close_k = smooth01((0.5f - fs_k_) / 0.5f); close_k > 0.01f) {
                 Fade close_fade(p, close_k);
                 ui::Enabled close_live(ui, close_k >= 0.5f, 1.f);
-                if (top_btn(ui.id("stage-close"), {window.x + 25, top_y, 30, 30}, "chevron-down", 16, lyren::tr("Close"))) {
+                if (top_btn(ui.id("stage-close"), {window.x + lead, top_y, 30, 30}, "chevron-down", 16, lyren::tr("Close"))) {
                     show(false);
                 }
             }
-            if (top_btn(ui.id("stage-fullscreen"), {window.x + 59 - 34 * fs_k_, top_y, 30, 30}, fs ? "minimize" : "maximize", 16,
+            if (top_btn(ui.id("stage-fullscreen"), {window.x + std::lerp(lead + 34, corner, fs_k_), top_y, 30, 30}, fs ? "minimize" : "maximize", 16,
                         lyren::tr(fs ? "Exit fullscreen" : "Fullscreen"))) {
                 if (fs) {
                     exit_fullscreen();

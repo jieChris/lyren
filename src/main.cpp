@@ -7,6 +7,9 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <fcntl.h>
+
+#include "mac/cocoa.h"
+#include "mac/keychain.h"
 #endif
 
 #include <filesystem>
@@ -114,6 +117,12 @@ int main(int argc, char **argv) {
         return 0;
     }
     mallopt(M_ARENA_MAX, 2);
+#ifdef __APPLE__
+    if (!scripted) {
+        lymac_keychain_enable();
+        lymac_app_interactive();
+    }
+#endif
 
     // Signals arrive through the loop; threads created later inherit the blocked mask.
     signal(SIGPIPE, SIG_IGN);

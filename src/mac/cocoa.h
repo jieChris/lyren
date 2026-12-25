@@ -41,22 +41,44 @@ typedef struct lymac_callbacks {
     void (*drop)(void *ctx, const char *const *uris, int count);
 } lymac_callbacks;
 
-// Sets up NSApplication with its menu; quit runs for ⌘Q and the Dock's Quit, reopen when the Dock icon is clicked.
-void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void *ctx);
+// A normal start, called before lymac_app_init: takes a place in the Dock and comes to the front. Without it, as in
+// tests and scripted runs, windows show without taking the keyboard from whoever uses the desktop.
+void lymac_app_interactive(void);
+// Sets up NSApplication; quit runs for ⌘Q and the Dock's Quit, reopen when the Dock icon is clicked, settings for ⌘,.
+void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void (*settings)(void *ctx), void *ctx);
+enum {
+    lymac_menu_about,
+    lymac_menu_settings,
+    lymac_menu_hide,
+    lymac_menu_hide_others,
+    lymac_menu_show_all,
+    lymac_menu_quit,
+    lymac_menu_window,
+    lymac_menu_minimize,
+    lymac_menu_zoom,
+    lymac_menu_close,
+    lymac_menu_fullscreen,
+    lymac_menu_count,
+};
+// Builds the menu bar; titles holds lymac_menu_count strings.
+void lymac_app_menu(const char *const *titles);
 void lymac_app_activate(void);
 void lymac_open_external(const char *target); // URL or file path
 
 // The main window.
 lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height);
-// Orders a new window or panel in. Separate from creation because becoming key reports focus,
-// which the owner can only handle once it holds the view.
+// Orders a new window or panel in on the next turn of the run loop: becoming key reports focus, which the owner can
+// only handle once it is fully built.
 void lymac_view_show(lymac_view *v);
 void lymac_window_set_title(lymac_view *v, const char *title);
 void lymac_window_set_size(lymac_view *v, int width, int height);
 void lymac_window_normal_size(lymac_view *v, int *width, int *height);
 void lymac_window_move(lymac_view *v); // drag the window with the mouse button still down
 void lymac_window_minimize(lymac_view *v);
-void lymac_window_zoom(lymac_view *v);
+// A double click on the title bar: zooms, minimizes or does nothing, as set in System Settings.
+void lymac_window_titlebar_action(lymac_view *v);
+// The theme behind the content: the look of the system's window buttons, and what shows before a frame arrives.
+void lymac_window_set_backdrop(lymac_view *v, int dark, float r, float g, float b);
 void lymac_window_fullscreen(lymac_view *v, int on);
 void lymac_window_activate(lymac_view *v);
 

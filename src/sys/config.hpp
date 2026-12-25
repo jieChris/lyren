@@ -52,7 +52,11 @@ namespace lyren {
         struct Interface {
             Language language = Language::zh;
             ProgressStyle progress = ProgressStyle::wave;
+#ifdef __APPLE__
+            bool close_to_background = true; // closing the window leaves a Mac app running
+#else
             bool close_to_background = false;
+#endif
             bool check_updates = true;
         } interface;
         struct Gpu {
@@ -134,7 +138,11 @@ namespace lyren {
             std::string volume_down = "Down";
             std::string mute = "M";
             std::string stage = "L";
+#ifdef __APPLE__
+            std::string fullscreen = "Ctrl+Super+F"; // ⌃⌘F, as in the Window menu; F11 shows the desktop
+#else
             std::string fullscreen = "F11";
+#endif
             std::string queue = "Q";
             std::string comments = "C";
             std::string desktop_lyrics = "D";

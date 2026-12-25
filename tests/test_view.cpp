@@ -2588,6 +2588,8 @@ TEST_CASE("appearance settings switch schemes by polarity and open interactive f
 TEST_CASE("stage fullscreen mode toggles cleanly via F11, button, Esc, and stage close") {
     gfx::select_driver(GpuChoice::integrated);
     Scene scene({.queue = {test::Service::song(0)}, .current = 0});
+    scene.config().shortcuts.fullscreen = "F11";
+    scene.shell.reload_shortcuts();
     scene.draw();
     REQUIRE_FALSE(scene.shell.stage.open());
     REQUIRE_FALSE(scene.fullscreen);
@@ -2863,12 +2865,15 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
 TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     gfx::select_driver(GpuChoice::integrated);
     Scene scene({.queue = {test::Service::song(0), test::Service::song(1)}, .current = 0});
+    scene.config().shortcuts.fullscreen = "F11";
+    scene.shell.reload_shortcuts();
     scene.draw();
 
     // 1. Shortcuts modal shows CLI remote commands with one-click copy and supports interactive keybinding & conflict resolution.
     const auto sc_modal = scene.key(XKB_KEY_question);
     REQUIRE(scene.ui.modal_open());
     CHECK(drew(sc_modal, "Single-key shortcuts"));
+#ifndef __APPLE__ // a running instance takes no commands there
     CHECK(drew(sc_modal, "lyren --toggle"));
     CHECK(drew(sc_modal, "lyren --lyrics"));
 
@@ -2878,6 +2883,7 @@ TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     REQUIRE(scene.ui.copy.has_value());
     CHECK(*scene.ui.copy == "lyren --toggle");
     scene.ui.copy.reset();
+#endif
 
     // Click Mute keycap ("M") -> enters "Press keys..." -> same-frame [Control_L, Esc] cancels recording WITHOUT closing the modal.
     const auto *mute_cap = scene.find("M");
@@ -2895,12 +2901,12 @@ TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     scene.key(XKB_KEY_q, wl::mod_ctrl);
     CHECK(scene.quit_calls == 1);
 
-    // Reserved structural shortcuts (e.g. Alt+Left) are rejected with a toast and leave the binding unchanged.
+    // Reserved structural shortcuts (e.g. Ctrl+A) are rejected with a toast and leave the binding unchanged.
     scene.setting_changes.clear();
     mute_cap = scene.find("M");
     REQUIRE(mute_cap != nullptr);
     scene.click(*mute_cap);
-    const auto reserved_runs = scene.key(XKB_KEY_Left, wl::mod_alt);
+    const auto reserved_runs = scene.key(XKB_KEY_a, wl::mod_ctrl);
     CHECK(drew(reserved_runs, "This shortcut is reserved"));
     CHECK(scene.setting_changes.empty());
 
@@ -2957,7 +2963,7 @@ TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     scene.config().shortcuts.single_key = false;
     scene.shell.reload_shortcuts();
     const auto no_single_runs = scene.draw();
-    CHECK(drew(no_single_runs, "Ctrl+F"));
+    CHECK(drew(no_single_runs, format_shortcut({XKB_KEY_f, wl::mod_ctrl}, true)));
     CHECK_FALSE(drew(no_single_runs, "/"));
 
     scene.key(XKB_KEY_d);

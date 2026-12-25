@@ -39,6 +39,10 @@ namespace lyren::wl {
         std::move_only_function<void()> on_outputs_changed;
         std::move_only_function<void()> on_reopen;    // the Dock icon was clicked
         std::move_only_function<void()> on_terminate; // ⌘Q, Dock Quit or logout: save now, the process ends next
+        std::move_only_function<void()> on_settings;  // ⌘, or the app menu
+
+        // Builds the menu bar in the interface language.
+        void update_menu();
 
         Loop &loop;
         wl_display *display = nullptr; // non-null, for the renderer's create_target()

@@ -32,6 +32,12 @@ struct spa_source;
 
 namespace lyren::audio {
 
+#ifdef __APPLE__
+    inline constexpr bool exclusive_supported = false; // no hog mode yet: the output always shares the device
+#else
+    inline constexpr bool exclusive_supported = true;
+#endif
+
     enum class ExclusiveState : uint8_t {
         off,      // exclusive mode disabled
         standby,  // exclusive mode enabled, stream released while paused or idle

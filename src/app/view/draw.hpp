@@ -29,6 +29,12 @@ namespace lyren {
     // Shared optical alignment rails and chrome geometry, in logical pixels.
     namespace metrics {
         inline constexpr float titlebar_h = 48;
+#ifdef __APPLE__
+        // What the traffic lights take at the start of the title bar, with the gap after them.
+        inline constexpr float system_buttons_w = 84;
+#else
+        inline constexpr float system_buttons_w = 0; // the app draws its own window buttons
+#endif
         inline constexpr float shell_gap = 8;
         inline constexpr float sidebar_w = 220;
         inline constexpr float rail_w = 64;

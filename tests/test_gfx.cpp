@@ -969,6 +969,10 @@ TEST_CASE("clearing image cache mid-frame defers Vulkan texture destruction unti
                                   configured = true;
                                   g.loop.quit();
                               },
+                          .pointer = [](const wl::PointerEvent &) {},
+                          .key = [](const wl::KeyEvent &) {},
+                          .focus = [](bool) {},
+                          .text_input = [](const wl::TextInputEvent &) {},
                       },
                       320, 240);
     auto timeout = g.loop.after(2s, [&] {
@@ -1145,6 +1149,7 @@ TEST_CASE("image loader falls back to original http on TLS upgrade failure but n
     CHECK(http_hits.load() == 2);
 }
 
+#ifndef __APPLE__ // the Wayland clipboard
 TEST_CASE("a clipboard transfer completes after the selection is replaced under pipe backpressure") {
     Loop loop;
     wl::Display display(loop);
@@ -1176,6 +1181,7 @@ TEST_CASE("a clipboard transfer completes after the selection is replaced under 
     close(pipe[0]);
     CHECK(received == bytes);
 }
+#endif
 
 TEST_CASE("offscreen readback consumes staged uploads and preserves transparent pixels") {
     gfx::select_driver(GpuChoice::integrated);
@@ -1200,6 +1206,7 @@ TEST_CASE("offscreen readback consumes staged uploads and preserves transparent 
     g.renderer.destroy_texture(tex);
 }
 
+#ifndef __APPLE__ // the Wayland window and layer surface
 TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD shadow margin") {
     gfx::select_driver(GpuChoice::integrated);
     Graphics g;
@@ -1279,6 +1286,7 @@ TEST_CASE("overlay layer surface for tray popup maps and presents under kwin_way
     wl_display_roundtrip(g.display.display);
     g.renderer.destroy_target(target);
 }
+#endif
 
 TEST_CASE("optical pipeline preserves circular SDF isotropy, dithers gradients without flat noise, balances glyph stems, and mixes OKLab cleanly") {
     for (const auto &scheme : ui::builtin_schemes()) {
