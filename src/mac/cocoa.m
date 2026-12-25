@@ -195,7 +195,7 @@ struct lymac_view {
     // Panels: logical input rectangle (top-left origin) and whether the panel accepts the keyboard.
     NSRect input;
     bool panel, keyboard;
-    NSTimer *__strong input_timer;
+    NSArray *__strong mouse_monitors;
     // Windows: the size to come back to, held while zoomed or fullscreen.
     NSSize normal;
     bool held;
@@ -603,6 +603,12 @@ static const char *utf8(id string) {
 
 // Windows.
 
+// Frames wait while nothing of the window shows (covered, minimised, on another space), as Wayland compositors hold
+// them back, so an animation does not keep drawing for nobody.
+static void update_link(lymac_view *v) {
+    v->link.paused = !v->frame_wanted || !(v->window.occlusionState & NSWindowOcclusionStateVisible);
+}
+
 @interface LyrenWindowDelegate : NSObject <NSWindowDelegate>
 @end
 
@@ -637,6 +643,10 @@ static const char *utf8(id string) {
           layout_traffic_lights(w);
         });
     }
+}
+- (void)windowDidChangeOcclusionState:(NSNotification *)n {
+    (void)n;
+    update_link(owner);
 }
 - (void)windowDidEnterFullScreen:(NSNotification *)n {
     (void)n;
@@ -855,13 +865,20 @@ lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t displ
     [p setFrame:frame display:NO];
     lymac_view *v = view_new(cb, p, true);
     v->keyboard = keyboard != 0;
-    v->input_timer = [NSTimer timerWithTimeInterval:1.0 / 60
-                                            repeats:YES
-                                              block:^(NSTimer *t) {
-                                                (void)t;
+    // The pointer's moves go to other apps while the panel lets them through, and to this one while it does not.
+    const NSEventMask moves = NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
+    v->mouse_monitors = @[
+        [NSEvent addGlobalMonitorForEventsMatchingMask:moves
+                                               handler:^(NSEvent *e) {
+                                                 (void)e;
+                                                 update_passthrough(v);
+                                               }],
+        [NSEvent addLocalMonitorForEventsMatchingMask:moves
+                                              handler:^NSEvent *(NSEvent *e) {
                                                 update_passthrough(v);
-                                              }];
-    [NSRunLoop.mainRunLoop addTimer:v->input_timer forMode:NSRunLoopCommonModes];
+                                                return e;
+                                              }],
+    ];
     [v->view report_geometry];
     return v;
 }
@@ -874,14 +891,16 @@ void lymac_panel_set_input(lymac_view *v, int x, int y, int width, int height) {
 // Views.
 
 void lymac_view_free(lymac_view *v) {
-    [v->input_timer invalidate];
+    for (id monitor in v->mouse_monitors) {
+        [NSEvent removeMonitor:monitor];
+    }
     [v->link invalidate];
     v->view->owner = NULL;
     v->window.delegate = nil;
     [NSNotificationCenter.defaultCenter removeObserver:v->delegate];
     [v->window orderOut:nil];
     [v->window close];
-    v->input_timer = nil;
+    v->mouse_monitors = nil;
     v->link = nil;
     v->delegate = nil;
     v->view = nil;
@@ -896,7 +915,7 @@ void *lymac_view_layer(lymac_view *v) {
 
 void lymac_view_request_frame(lymac_view *v) {
     v->frame_wanted = true;
-    v->link.paused = NO;
+    update_link(v);
 }
 
 void lymac_view_set_text_input(lymac_view *v, int enabled, int x, int y, int width, int height) {

@@ -228,12 +228,13 @@ namespace lyren::audio {
         friend struct StreamEvents;
         friend struct RegistryEvents;
 #ifdef __APPLE__
-        // Realtime-to-control-thread notifications, handled on events_.
+        // Notifications from the realtime and device threads, handled on events_.
         enum RtEvent : uint32_t {
             rt_deactivate = 1,
             rt_transition = 2,
             rt_drain = 4,
-            rt_quit = 8,
+            rt_devices = 8,
+            rt_quit = 16,
         };
         void post_rt(uint32_t event) {
             rt_events_.fetch_or(event, std::memory_order_release);

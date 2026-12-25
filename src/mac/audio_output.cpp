@@ -32,6 +32,7 @@ namespace lyren::audio {
                 if (o->ev_.devices_changed) {
                     o->ev_.devices_changed();
                 }
+                o->post_rt(rt_devices);
             },
             this);
         events_ = std::jthread([this](std::stop_token stop) {
@@ -83,6 +84,13 @@ namespace lyren::audio {
                 std::lock_guard lk(ctl_);
                 if (stream_ && !active_.load(std::memory_order_acquire) && pause_ramp_.load(std::memory_order_acquire)) {
                     suspend_stream_locked();
+                }
+            }
+            if (ev & rt_devices) {
+                // Follow the default output, or leave a device that went away and return once it is back.
+                std::lock_guard lk(ctl_);
+                if (stream_ && !lymac_audio_on_device(stream_, target_device_.c_str())) {
+                    reconnect_stream_locked();
                 }
             }
             if (ev & rt_drain) {

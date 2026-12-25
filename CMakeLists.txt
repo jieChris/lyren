@@ -288,8 +288,10 @@ install(CODE "
 ")
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/lyren)
 
-add_executable(lyren-probe tools/lyren-probe.cpp)
-target_link_libraries(lyren-probe PRIVATE lyren_base PkgConfig::QRENCODE glaze)
+if(NOT APPLE) # its event handling is Linux's (signalfd)
+    add_executable(lyren-probe tools/lyren-probe.cpp)
+    target_link_libraries(lyren-probe PRIVATE lyren_base PkgConfig::QRENCODE glaze)
+endif()
 
 if(BUILD_TESTING)
     add_library(lyren_test_main OBJECT tests/main.cpp)

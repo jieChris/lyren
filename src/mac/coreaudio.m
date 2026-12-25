@@ -8,7 +8,7 @@
 
 struct lymac_audio {
     AudioUnit unit;
-    AudioDeviceID device;
+    AudioDeviceID device; // kept for the unit's lifetime
     lymac_render_fn render;
     void *ctx;
     int running;
@@ -27,17 +27,17 @@ static OSStatus get(AudioObjectID obj, AudioObjectPropertySelector sel, AudioObj
 }
 
 static AudioDeviceID device_for_uid(const char *uid) {
-    if (!uid || !*uid) {
-        AudioDeviceID dev = kAudioObjectUnknown;
-        get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, sizeof dev, &dev);
-        return dev;
-    }
-    CFStringRef s = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
     AudioDeviceID dev = kAudioObjectUnknown;
-    const AudioObjectPropertyAddress addr = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-    UInt32 size = sizeof dev;
-    AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, sizeof s, &s, &size, &dev);
-    CFRelease(s);
+    if (*uid) {
+        CFStringRef s = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
+        const AudioObjectPropertyAddress addr = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        UInt32 size = sizeof dev;
+        AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, sizeof s, &s, &size, &dev);
+        CFRelease(s);
+    }
+    if (dev == kAudioObjectUnknown) {
+        get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, sizeof dev, &dev);
+    }
     return dev;
 }
 
@@ -67,10 +67,9 @@ static int fail(OSStatus st, const char *what, char *err, size_t err_size) {
 
 lymac_audio *lymac_audio_new(const char *device_uid, double rate, uint32_t channels, int match_rate, lymac_render_fn render, void *ctx, char *err,
                              size_t err_size) {
-    const int follow_default = !device_uid || !*device_uid;
     AudioComponentDescription desc = {
         .componentType = kAudioUnitType_Output,
-        .componentSubType = follow_default ? kAudioUnitSubType_DefaultOutput : kAudioUnitSubType_HALOutput,
+        .componentSubType = kAudioUnitSubType_HALOutput,
         .componentManufacturer = kAudioUnitManufacturer_Apple,
     };
     AudioComponent comp = AudioComponentFindNext(NULL, &desc);
@@ -84,15 +83,13 @@ lymac_audio *lymac_audio_new(const char *device_uid, double rate, uint32_t chann
         return NULL;
     }
     a->device = device_for_uid(device_uid);
-    if (!follow_default) {
-        if (a->device == kAudioObjectUnknown) {
-            snprintf(err, err_size, "Audio device not found");
-            lymac_audio_free(a);
-            return NULL;
-        }
-        AudioUnitSetProperty(a->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &a->device, sizeof a->device);
+    if (a->device == kAudioObjectUnknown) {
+        snprintf(err, err_size, "Audio device not found");
+        lymac_audio_free(a);
+        return NULL;
     }
-    if (match_rate && a->device != kAudioObjectUnknown) {
+    AudioUnitSetProperty(a->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &a->device, sizeof a->device);
+    if (match_rate) {
         set_nominal_rate(a->device, rate);
     }
     AudioStreamBasicDescription fmt = {
@@ -144,21 +141,18 @@ void lymac_audio_free(lymac_audio *a) {
     free(a);
 }
 
-static AudioDeviceID current_device(lymac_audio *a) {
-    AudioDeviceID dev = a->device;
-    UInt32 size = sizeof dev;
-    AudioUnitGetProperty(a->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dev, &size);
-    return dev;
+int lymac_audio_on_device(lymac_audio *a, const char *device_uid) {
+    return a->device == device_for_uid(device_uid);
 }
 
 double lymac_audio_device_rate(lymac_audio *a) {
     Float64 rate = 0;
-    get(current_device(a), kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof rate, &rate);
+    get(a->device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof rate, &rate);
     return rate;
 }
 
 uint32_t lymac_audio_latency_frames(lymac_audio *a) {
-    const AudioDeviceID dev = current_device(a);
+    const AudioDeviceID dev = a->device;
     UInt32 latency = 0, safety = 0, buffer = 0, stream_latency = 0;
     get(dev, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, sizeof latency, &latency);
     get(dev, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, sizeof safety, &safety);
