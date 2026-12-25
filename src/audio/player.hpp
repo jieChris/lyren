@@ -118,6 +118,10 @@ namespace lyren::audio {
         const std::string &error() const {
             return error_;
         }
+        // HTTP status of the download that failed, 0 without an answer.
+        long failed_status() const {
+            return failed_status_;
+        }
         Format format() const {
             return format_;
         }
@@ -219,6 +223,7 @@ namespace lyren::audio {
         Format format_;
         std::string_view codec_;
         std::string error_;
+        long failed_status_ = 0;
         std::shared_ptr<Spool> spool_;
         std::shared_ptr<Spool> next_spool_;
         std::atomic<uint64_t> next_gen_{0};

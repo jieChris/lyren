@@ -316,6 +316,8 @@ namespace lyren {
         void reset_shuffle(bool clear_failures = true);
         void advance_shuffle();
         void stop_skip_run(std::string_view reason = {});
+        // Moves on from the current song, which cannot be played, or stops after a run of them.
+        void skip_unplayable(std::string_view reason, bool preview = false);
         void replace(std::vector<Track> list, int i, bool clear_failures = true);
         void start(double at = 0, bool play = true, int direction = 1);
         void step(int delta, bool automatic);

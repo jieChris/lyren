@@ -253,6 +253,36 @@ TEST_CASE("Playback queue edits and skip-all-failed stop cleanly") {
     CHECK(rig.env.notices.back().text.contains("geo-blocked"));
 }
 
+TEST_CASE("Playback refreshes an expired link once and moves past songs the server refuses") {
+    ModelRig rig;
+    test::Server server([](std::string_view request) {
+        return std::format("HTTP/1.1 {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", request.contains("/expired") ? "403 Forbidden" : "404 Not Found");
+    });
+    audio::Player player(rig.loop, rig.http);
+    SavedState saved;
+    Playback playback(rig.env, player, true, saved);
+
+    std::vector<std::string> attempts;
+    rig.service.on_stream = [&](Track track, Quality) -> Task<Result<Stream>> {
+        attempts.push_back(track.id);
+        co_return Stream{.url = std::format("{}/{}", server.url(), track.id)};
+    };
+    playback.play({make_track("missing"), make_track("expired"), make_track("gone")}, 0);
+    const auto guard = rig.loop.after(std::chrono::seconds(5), [&] {
+        rig.loop.quit();
+    });
+    playback.on_change = [&] {
+        if (!playback.playing()) {
+            rig.loop.quit();
+        }
+    };
+    rig.loop.run();
+    rig.loop.cancel(guard);
+    CHECK(attempts == std::vector<std::string>{"missing", "expired", "expired", "gone"});
+    REQUIRE_FALSE(rig.env.notices.empty());
+    CHECK(rig.env.notices.back().text.contains(trf("Playback stopped after {} unavailable songs", 3)));
+}
+
 TEST_CASE("Playback queue enqueue, batch play_next, move, remove, keep_only_current, and undo snapshot") {
     ModelRig rig;
     audio::Player player(rig.loop, rig.http);

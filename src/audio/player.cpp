@@ -236,6 +236,7 @@ namespace lyren::audio {
         duration_ = last_pos_ = 0;
         codec_ = {};
         error_.clear();
+        failed_status_ = 0;
         out_.set_active(false);
         push(CmdOpen{gen_, spool_, seek_seq_, key});
         changed();
@@ -404,6 +405,7 @@ namespace lyren::audio {
                 log::warn("playback failed: {}", error);
                 state_ = State::failed;
                 error_ = error;
+                failed_status_ = spool_ ? spool_->status() : 0;
                 spool_.reset();
                 out_.set_active(false, true);
                 changed();

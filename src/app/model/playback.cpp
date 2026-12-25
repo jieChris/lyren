@@ -437,6 +437,19 @@ namespace lyren {
         stop();
     }
 
+    void Playback::skip_unplayable(std::string_view reason, bool preview) {
+        failed_.push_back(current_);
+        ++failures_;
+        if (failures_ >= max_failures || (!radio_ && failed_.size() == queue_.size())) {
+            return stop_skip_run(reason);
+        }
+        if (failures_ == 1) {
+            const std::string &title = current()->title;
+            env_.notify(preview ? lyren::trf("Skipped {}: preview only", title) : std::format("{}: {}", title, lyren::tr(reason)), "circle-alert", !preview);
+        }
+        step(skip_direction_, true);
+    }
+
     void Playback::replace(std::vector<Track> list, int i, bool clear_failures) {
         ++queue_gen_;
         ++queue_version_;
@@ -1271,16 +1284,7 @@ namespace lyren {
                     // Skipping can start another load synchronously. Retire this frame once it has returned.
                     env_.loop.defer([finished = std::move(stream_task_)] {});
                     fetching_ = false;
-                    failed_.push_back(current_);
-                    ++failures_;
-                    if (failures_ >= max_failures || (!radio_ && failed_.size() == queue_.size())) {
-                        stop_skip_run(r ? std::string_view{"Only a preview is available"} : std::string_view{r.error()});
-                    } else {
-                        if (failures_ == 1) {
-                            env_.notify(r ? lyren::trf("Skipped {}: preview only", t.title) : std::format("{}: {}", t.title, lyren::tr(r.error())), "circle-alert", !r);
-                        }
-                        step(skip_direction_, true);
-                    }
+                    skip_unplayable(r ? std::string_view{"Only a preview is available"} : std::string_view{r.error()}, r.has_value());
                     co_return env_.redraw();
                 }
             } else {
@@ -1620,11 +1624,13 @@ namespace lyren {
                 }
             }
             if (s == State::failed) {
-                const audio::Spool *spool = player_.spool();
+                const long status = player_.failed_status();
                 // Stream URLs expire; fetch a new one and carry on from here.
-                if (spool && spool->status() == 403 && !retried_) {
+                if (status == 403 && !retried_) {
                     start(last_pos_, want_play_, skip_direction_);
                     retried_ = true;
+                } else if (status >= 400) {
+                    skip_unplayable(player_.error());
                 } else {
                     env_.notify(lyren::trf("Playback failed: {}", lyren::tr(player_.error())), "circle-alert", true);
                     want_play_ = false;
