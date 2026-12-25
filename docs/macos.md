@@ -32,8 +32,18 @@ cmake --build --preset macos -j2
 
 Do not install Homebrew's `taglib`: its headers would shadow the TagLib built for GCC.
 
+### App bundle
+
+```sh
+LYREN_CODESIGN_IDENTITY="Apple Development: …" packaging/macos/make-app.sh build-macos
+cp -R build-macos/Lyren.app /Applications/
+```
+
+The script copies the Homebrew libraries Lyren links into `Lyren.app/Contents/Frameworks` and renders the icon from `assets/lyren.svg`. The Vulkan driver (`molten-vk`) and the fontconfig configuration still come from Homebrew. Without `LYREN_CODESIGN_IDENTITY` the bundle is signed ad hoc, and every rebuild then asks again for keychain access to the saved sign-ins; a stable signing identity keeps the "Always Allow" answer.
+
 ## Differences
 
 - Keyboard shortcuts written as `ctrl+…` use ⌘ (Command); the Control key reports as `super`.
 - Config, state and credentials live in `~/Library/Application Support/lyren`, the cache in `~/Library/Caches/lyren` (the `XDG_*_HOME` variables still win). Sign-ins are stored in the login keychain under "Lyren".
+- Media keys reach Lyren once it has played something in the session; before that macOS hands them to Music.
 - Global shortcuts and `--toggle` / `--next` / `--open` remote commands to a running instance are not available yet.
