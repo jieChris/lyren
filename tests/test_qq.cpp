@@ -750,7 +750,7 @@ TEST_CASE("QQ client retries single-part 2001 writes once, guards multipart/tran
     }
 }
 
-TEST_CASE("QQ stream resolves missing media MID, skips empty sip entries, and maps anonymous login errors") {
+TEST_CASE("QQ stream resolves missing media MID, skips empty sip entries and links to files the song lacks, and maps anonymous login errors") {
     std::atomic<int> detail_calls = 0, vkey_calls = 0;
     test::Server server([&](std::string_view request) {
         const auto body = http_body(request);
@@ -762,11 +762,12 @@ TEST_CASE("QQ stream resolves missing media MID, skips empty sip entries, and ma
                 return test::ok(R"({"code":0,"req_0":{"code":104009,"data":{"sip":[],"midurlinfo":[]}}})");
             }
             return test::ok(R"({"code":0,"req_0":{"code":0,"data":{"sip":["","http://cdn.example.com/"],
-                "midurlinfo":[{"filename":"M500real-media.mp3","result":0,"purl":"track.mp3?vkey=1"}]}}})");
+                "midurlinfo":[{"filename":"F000real-media.flac","result":0,"purl":"missing.flac?vkey=1"},
+                    {"filename":"M500real-media.mp3","result":0,"purl":"track.mp3?vkey=1"}]}}})");
         }
         ++detail_calls;
         return test::ok(R"({"code":0,"req_0":{"code":0,"data":{"track_info":{
-            "id":213326626,"mid":"song-mid","file":{"media_mid":"real-media","try_begin":10000,"try_end":30000},
+            "id":213326626,"mid":"song-mid","file":{"media_mid":"real-media","size_flac":0,"size_128mp3":2387584,"try_begin":10000,"try_end":30000},
             "volume":{"gain":-6.5,"peak":0.9}
         }}}})");
     });
@@ -782,7 +783,7 @@ TEST_CASE("QQ stream resolves missing media MID, skips empty sip entries, and ma
     provider.client.refresh_session = [](bool) -> Task<Result<void>> {
         co_return Result<void>{};
     };
-    auto resolved = run(loop, provider.stream({.id = "213326626", .mid = "song-mid", .source = Source::qq}, Quality::standard));
+    auto resolved = run(loop, provider.stream({.id = "213326626", .mid = "song-mid", .source = Source::qq}, Quality::lossless));
     REQUIRE(resolved);
     CHECK(detail_calls == 1);
     CHECK(vkey_calls == 2);

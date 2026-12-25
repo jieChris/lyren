@@ -60,6 +60,21 @@ namespace lyren::qq {
             uint64_t size_128mp3 = 0, size_192ogg = 0, size_320mp3 = 0, size_96aac = 0, size_flac = 0, size_hires = 0;
             Vec<uint64_t> size_new;
         };
+        // Bytes of the song's file whose name starts with prefix, 0 if there is none.
+        uint64_t file_size(const QFile &f, std::string_view prefix) {
+            const auto newer = [&](size_t i) {
+                return f.size_new && i < f.size_new->size() ? (*f.size_new)[i] : 0;
+            };
+            return prefix == "AI00"   ? newer(0)
+                   : prefix == "RS01" ? f.size_hires
+                   : prefix == "F000" ? f.size_flac
+                   : prefix == "O800" ? newer(3)
+                   : prefix == "M800" ? f.size_320mp3
+                   : prefix == "O600" ? f.size_192ogg
+                   : prefix == "M500" ? f.size_128mp3
+                   : prefix == "C400" ? f.size_96aac
+                                      : 0;
+        }
         struct QPay {
             int pay_play = 0, pay_album = 0, time_free = 0;
         };
@@ -1529,8 +1544,22 @@ namespace lyren::qq {
                 if (sip == v.sip->end()) {
                     return std::unexpected("This song is unavailable (membership or licensing restriction)");
                 }
+                Result<QDetail> fetched_detail;
+                const QSong *song = prefetched ? &*prefetched : nullptr;
+                if (!song) {
+                    fetched_detail = take_data(r.req_1);
+                    if (fetched_detail && fetched_detail->track_info) {
+                        song = &*fetched_detail->track_info;
+                    }
+                }
                 for (size_t i = first; i < files.size(); ++i) {
-                    std::string name = std::format("{}{}.{}", files[i].prefix, t.media, files[i].ext);
+                    const std::string_view prefix = files[i].prefix;
+                    const bool preview = prefix == "RS02";
+                    const uint64_t bytes = song && song->file ? file_size(*song->file, prefix) : 0;
+                    if (song && song->file && !bytes && !preview) {
+                        continue; // QQ hands out links to files that do not exist
+                    }
+                    std::string name = std::format("{}{}.{}", prefix, t.media, files[i].ext);
                     auto u = std::ranges::find_if(*v.midurlinfo, [&](const QUrl &x) {
                         return x.filename == name && x.result == 0 && x.purl && !x.purl->empty();
                     });
@@ -1543,36 +1572,13 @@ namespace lyren::qq {
                     }
                     // The RS02 preview file always holds the song's first 60 s, whatever the detail's try_begin/b_30s
                     // windows say (they mark the highlight segment QQ's own player offers), so its lyrics need no offset.
-                    Stream s{.url = host + *u->purl,
-                             .level = files[i].level,
-                             .format = files[i].format,
-                             .bitrate = files[i].nominal_kbps,
-                             .trial = std::string_view(files[i].prefix) == "RS02"};
-                    const QSong *song = prefetched ? &*prefetched : nullptr;
-                    Result<QDetail> fetched_detail;
-                    if (!song) {
-                        fetched_detail = take_data(r.req_1);
-                        if (fetched_detail && fetched_detail->track_info) {
-                            song = &*fetched_detail->track_info;
-                        }
-                    }
+                    Stream s{.url = host + *u->purl, .level = files[i].level, .format = files[i].format, .bitrate = files[i].nominal_kbps, .trial = preview};
                     if (song) {
                         if (song->file && song->file->try_end > song->file->try_begin) {
                             s.highlight_from = song->file->try_begin / 1000.0, s.highlight_to = song->file->try_end / 1000.0;
                         }
-                        if (s.bitrate == 0 && song->file && song->interval > 0) {
-                            uint64_t bytes = 0;
-                            const std::string_view pfx = files[i].prefix;
-                            if (pfx == "AI00" && song->file->size_new && !song->file->size_new->empty()) {
-                                bytes = (*song->file->size_new)[0];
-                            } else if (pfx == "RS01") {
-                                bytes = song->file->size_hires;
-                            } else if (pfx == "F000") {
-                                bytes = song->file->size_flac;
-                            }
-                            if (bytes > 0) {
-                                s.bitrate = static_cast<int>((bytes * 8) / (uint64_t(song->interval) * 1000));
-                            }
+                        if (s.bitrate == 0 && song->interval > 0) {
+                            s.bitrate = static_cast<int>((bytes * 8) / (uint64_t(song->interval) * 1000));
                         }
                         // A clip's loudness is not the song's.
                         if (song->volume && !s.trial) {
