@@ -7,7 +7,6 @@
 #include <format>
 #include <iterator>
 #include <ranges>
-#include <source_location>
 
 #include "core/crypto.hpp"
 #include "core/encoding.hpp"
@@ -528,7 +527,7 @@ namespace lyren::qq {
         constexpr glz::opts lax{.error_on_unknown_keys = false};
 
         template <class T>
-        Result<T> parse(const Reply &r, std::source_location origin = std::source_location::current()) {
+        Result<T> parse(const Reply &r, log::Origin origin = log::Origin::current()) {
             if (!r.error.empty()) {
                 return std::unexpected(r.error);
             }
@@ -542,7 +541,7 @@ namespace lyren::qq {
 
         // Moves a part's data out of the reply, or returns why it has none.
         template <class T>
-        Result<T> take_data(std::optional<Part<T>> &p, std::source_location origin = std::source_location::current()) {
+        Result<T> take_data(std::optional<Part<T>> &p, log::Origin origin = log::Origin::current()) {
             if (!p) {
                 return std::unexpected("QQ Music returned no data");
             }
@@ -562,7 +561,7 @@ namespace lyren::qq {
         }
 
         template <class T>
-        Result<T> parse_data(const Reply &reply, std::source_location origin = std::source_location::current()) {
+        Result<T> parse_data(const Reply &reply, log::Origin origin = log::Origin::current()) {
             return parse<One<T>>(reply, origin).and_then([origin](One<T> r) {
                 return take_data(r.req_0, origin);
             });

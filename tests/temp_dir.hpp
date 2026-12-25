@@ -1,5 +1,6 @@
 #pragma once
 #include <doctest/doctest.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -35,7 +36,8 @@ namespace lyren::test {
         TempDir() {
             auto pattern = (std::filesystem::temp_directory_path() / "lyren-test-XXXXXX").string();
             REQUIRE(::mkdtemp(pattern.data()) != nullptr);
-            path = std::move(pattern);
+            // The library resolves symlinks in folder paths (macOS's temp directory is under /var -> /private/var).
+            path = std::filesystem::canonical(pattern);
         }
         ~TempDir() {
             std::error_code ec;

@@ -3,9 +3,6 @@
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #include <spa/param/props.h>
-#if defined(__x86_64__)
-#include <xmmintrin.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -16,6 +13,7 @@
 #include <limits>
 #include <tuple>
 
+#include "audio/output_dsp.hpp"
 #include "audio/tempo.hpp"
 #include "core/log.hpp"
 
@@ -26,41 +24,6 @@ namespace lyren::audio {
             SPA_AUDIO_CHANNEL_FL,  SPA_AUDIO_CHANNEL_FR,  SPA_AUDIO_CHANNEL_FC,  SPA_AUDIO_CHANNEL_LFE, SPA_AUDIO_CHANNEL_RL,  SPA_AUDIO_CHANNEL_RR,
             SPA_AUDIO_CHANNEL_FLC, SPA_AUDIO_CHANNEL_FRC, SPA_AUDIO_CHANNEL_RC,  SPA_AUDIO_CHANNEL_SL,  SPA_AUDIO_CHANNEL_SR,  SPA_AUDIO_CHANNEL_TC,
             SPA_AUDIO_CHANNEL_TFL, SPA_AUDIO_CHANNEL_TFC, SPA_AUDIO_CHANNEL_TFR, SPA_AUDIO_CHANNEL_TRL, SPA_AUDIO_CHANNEL_TRC, SPA_AUDIO_CHANNEL_TRR,
-        };
-
-        void clamp_pcm(float *__restrict samples, size_t count) {
-            for (size_t i = 0; i < count; ++i) {
-                samples[i] = std::clamp(samples[i], -1.f, 1.f);
-            }
-        }
-
-        // Enables hardware Flush-To-Zero and Denormals-Are-Zero for the realtime DSP callback so decaying
-        // filter tails in EQ and Meter never hit subnormal microcode assists mid-block.
-        struct ScopedFtzDaz {
-#if defined(__x86_64__)
-            unsigned int saved = _mm_getcsr();
-            ScopedFtzDaz() noexcept {
-                _mm_setcsr(saved | 0x8040u);
-            }
-            ~ScopedFtzDaz() noexcept {
-                _mm_setcsr(saved);
-            }
-#elif defined(__aarch64__)
-            uint64_t saved = 0;
-            ScopedFtzDaz() noexcept {
-                asm volatile("mrs %0, fpcr" : "=r"(saved));
-                const uint64_t ftz = saved | (1ull << 24);
-                asm volatile("msr fpcr, %0" : : "r"(ftz) : "memory");
-            }
-            ~ScopedFtzDaz() noexcept {
-                asm volatile("msr fpcr, %0" : : "r"(saved) : "memory");
-            }
-#else
-            ScopedFtzDaz() noexcept = default;
-            ~ScopedFtzDaz() noexcept = default;
-#endif
-            ScopedFtzDaz(const ScopedFtzDaz &) = delete;
-            ScopedFtzDaz &operator=(const ScopedFtzDaz &) = delete;
         };
 
         struct PwLock {
@@ -492,50 +455,6 @@ namespace lyren::audio {
         pw_deinit();
     }
 
-    void Output::publish_timing(const TimingSnapshot &snap) {
-        const uint32_t v = timing_ver_.load(std::memory_order_relaxed);
-        timing_ver_.store(v + 1, std::memory_order_relaxed);
-        timing_.epoch.store(snap.epoch, std::memory_order_release);
-        timing_.steady_origin_ns.store(snap.steady_origin_ns, std::memory_order_release);
-        timing_.delay.store(snap.delay, std::memory_order_release);
-        timing_.rate_num.store(snap.rate_num, std::memory_order_release);
-        timing_.rate_denom.store(snap.rate_denom, std::memory_order_release);
-        timing_.queued.store(snap.queued, std::memory_order_release);
-        timing_.buffered.store(snap.buffered, std::memory_order_release);
-        timing_.size.store(snap.size, std::memory_order_release);
-        timing_.stream_rate.store(snap.stream_rate, std::memory_order_release);
-        timing_.valid.store(snap.valid, std::memory_order_release);
-        timing_ver_.store(v + 2, std::memory_order_release);
-    }
-
-    Output::TimingSnapshot Output::read_timing() const {
-        const uint64_t expected_epoch = timing_epoch_.load(std::memory_order_acquire);
-        for (int tries = 0; tries < 4; ++tries) {
-            const uint32_t v1 = timing_ver_.load(std::memory_order_acquire);
-            if ((v1 & 1u) != 0) {
-                continue;
-            }
-            TimingSnapshot snap;
-            snap.epoch = timing_.epoch.load(std::memory_order_acquire);
-            snap.steady_origin_ns = timing_.steady_origin_ns.load(std::memory_order_acquire);
-            snap.delay = timing_.delay.load(std::memory_order_acquire);
-            snap.rate_num = timing_.rate_num.load(std::memory_order_acquire);
-            snap.rate_denom = timing_.rate_denom.load(std::memory_order_acquire);
-            snap.queued = timing_.queued.load(std::memory_order_acquire);
-            snap.buffered = timing_.buffered.load(std::memory_order_acquire);
-            snap.size = timing_.size.load(std::memory_order_acquire);
-            snap.stream_rate = timing_.stream_rate.load(std::memory_order_acquire);
-            snap.valid = timing_.valid.load(std::memory_order_acquire);
-            if (timing_ver_.load(std::memory_order_relaxed) == v1) {
-                if (snap.valid && snap.epoch == expected_epoch) {
-                    return snap;
-                }
-                return {};
-            }
-        }
-        return {};
-    }
-
     void Output::release() {
         PwLock lk(loop_);
         session_id_.fetch_add(1, std::memory_order_acq_rel);
@@ -623,39 +542,6 @@ namespace lyren::audio {
         return {};
     }
 
-    void Output::apply_flush_state(uint32_t s) {
-        flush_seen_ = s;
-        const uint64_t fb = flush_base_.load(std::memory_order_relaxed);
-        r_.store(drop_to_.load(std::memory_order_relaxed), std::memory_order_seq_cst);
-        floor_base_.store(fb, std::memory_order_relaxed);
-        played_fp_.store(fb * played_scale, std::memory_order_release);
-        boundary_read_.store(boundary_write_.load(std::memory_order_acquire), std::memory_order_seq_cst);
-        cancel_boundary_gen_.store(0, std::memory_order_relaxed);
-        draining_ = false;
-        drained_state_.store(false, std::memory_order_release);
-        drain_delivered_.store(false, std::memory_order_release);
-        pending_boundary_drain_ = false;
-        pending_boundary_drain_seq_ = 0;
-        flush_fading_ = false;
-        ramp_.value = 0.f;
-        std::ranges::fill(last_frame_, 0.f);
-        eq_.reset();
-        meter_.reset(fmt_.rate);
-        flush_applied_.store(s, std::memory_order_seq_cst);
-    }
-
-    void Output::wake_if_waiting() {
-        const size_t want = waiting_space_.load(std::memory_order_seq_cst);
-        if (want == 0) {
-            return;
-        }
-        const bool ready = want == std::numeric_limits<size_t>::max() ? can_mark_boundary() : space() >= want;
-        if (ready) {
-            wake_.fetch_add(1, std::memory_order_release);
-            wake_.notify_one();
-        }
-    }
-
     void Output::flush(uint64_t first_frame) {
         eos_.store(UINT64_MAX, std::memory_order_relaxed);
         session_id_.fetch_add(1, std::memory_order_acq_rel);
@@ -688,77 +574,6 @@ namespace lyren::audio {
                 pw_stream_set_active(stream_, want);
             }
         }
-    }
-
-    size_t Output::space() const {
-        // Never let the producer overwrite ring slots while a flush is still pending on the RT/state-transition side.
-        if (flush_applied_.load(std::memory_order_seq_cst) != flush_seq_.load(std::memory_order_acquire)) {
-            return 0;
-        }
-        const uint64_t used = w_.load(std::memory_order_relaxed) - r_.load(std::memory_order_seq_cst);
-        return used >= cap_ ? 0 : cap_ - static_cast<size_t>(used);
-    }
-
-    size_t Output::queued() const {
-        const uint64_t r = r_.load(std::memory_order_seq_cst);
-        const uint64_t w = w_.load(std::memory_order_acquire);
-        return w > r ? static_cast<size_t>(w - r) : 0;
-    }
-
-    void Output::write(const float *samples, size_t frames) {
-        contract_assert(ring_ && cap_ > 0 && (frames == 0 || samples != nullptr) && frames <= space());
-        const uint64_t w = w_.load(std::memory_order_relaxed);
-        const size_t at = w % cap_;
-        const size_t first = std::min(frames, cap_ - at) * fmt_.channels;
-        std::memcpy(ring_.get() + at * fmt_.channels, samples, first * sizeof(float));
-        if (const size_t rest = frames * fmt_.channels - first; rest > 0) {
-            std::memcpy(ring_.get(), samples + first, rest * sizeof(float));
-        }
-        w_.store(w + frames, std::memory_order_release);
-    }
-
-    void Output::sync_eq() {
-        const uint32_t v1 = eq_ver_.load(std::memory_order_acquire);
-        if ((v1 & 1u) != 0 || v1 == eq_seen_) {
-            return;
-        }
-        EqSettings snap;
-        snap.enabled = eq_enabled_.load(std::memory_order_acquire);
-        snap.preamp = eq_preamp_.load(std::memory_order_acquire);
-        for (size_t i = 0; i < eq_band_count; ++i) {
-            snap.bands[i] = eq_bands_[i].load(std::memory_order_acquire);
-        }
-        const uint32_t v2 = eq_ver_.load(std::memory_order_relaxed);
-        if (v1 != v2) {
-            // Writer updated mid-read; retry next cycle for a tear-free snapshot.
-            return;
-        }
-        eq_.configure(snap);
-        eq_seen_ = v1;
-    }
-
-    void Output::finish(uint64_t sequence) {
-        eos_sequence_.store(sequence, std::memory_order_relaxed);
-        eos_.store(w_.load(std::memory_order_relaxed), std::memory_order_release);
-    }
-
-    bool Output::can_mark_boundary() const {
-        if (flush_applied_.load(std::memory_order_seq_cst) != flush_seq_.load(std::memory_order_acquire)) {
-            return false;
-        }
-        return boundary_write_.load(std::memory_order_relaxed) - boundary_read_.load(std::memory_order_seq_cst) < boundary_slots;
-    }
-
-    void Output::mark_boundary(uint64_t generation, float next_gain) {
-        contract_assert(can_mark_boundary());
-        const uint32_t bw = boundary_write_.load(std::memory_order_relaxed);
-        boundaries_[bw % boundary_slots] = {.pos = w_.load(std::memory_order_relaxed), .generation = generation, .gain = next_gain};
-        boundary_write_.store(bw + 1, std::memory_order_release);
-    }
-
-    void Output::cancel_boundary(uint64_t generation, uint64_t drain_sequence) {
-        cancel_boundary_seq_.store(drain_sequence, std::memory_order_relaxed);
-        cancel_boundary_gen_.store(generation, std::memory_order_release);
     }
 
     void Output::process() {
@@ -961,11 +776,6 @@ namespace lyren::audio {
         wake_if_waiting();
     }
 
-    void Output::publish(Levels l) {
-        level_[0].store(l.all, std::memory_order_relaxed), level_[1].store(l.low, std::memory_order_relaxed);
-        level_[2].store(l.mid, std::memory_order_relaxed), level_[3].store(l.high, std::memory_order_relaxed);
-    }
-
     void Output::set_active(bool on, bool immediate) {
         active_.store(on, std::memory_order_release);
         {
@@ -1006,20 +816,6 @@ namespace lyren::audio {
         }
     }
 
-    void Output::set_speed(float speed) {
-        speed_.store(clamp_speed(speed), std::memory_order_relaxed);
-    }
-
-    void Output::set_eq(const EqSettings &eq) {
-        eq_ver_.fetch_add(1, std::memory_order_relaxed);
-        eq_enabled_.store(eq.enabled, std::memory_order_release);
-        eq_preamp_.store(eq.preamp, std::memory_order_release);
-        for (size_t i = 0; i < eq_band_count; ++i) {
-            eq_bands_[i].store(eq.bands[i], std::memory_order_release);
-        }
-        eq_ver_.fetch_add(1, std::memory_order_release);
-    }
-
     void Output::set_output(std::string_view node_name, bool rate_passthrough, bool exclusive) {
         PwLock lk(loop_);
         const bool reconnect_needed = target_device_ != node_name || exclusive_ != exclusive || (rate_passthrough_ || exclusive_) != (rate_passthrough || exclusive);
@@ -1040,16 +836,6 @@ namespace lyren::audio {
         }
     }
 
-    std::vector<AudioDevice> Output::devices() const {
-        std::lock_guard lk(devices_mutex_);
-        return devices_;
-    }
-
-    uint32_t Output::graph_rate() {
-        const TimingSnapshot snap = read_timing();
-        return snap.valid ? snap.rate_denom : 0;
-    }
-
     void Output::set_name(std::string name) {
         PwLock lk(loop_);
         name_ = std::move(name);
@@ -1066,38 +852,6 @@ namespace lyren::audio {
         volume_set_ = std::chrono::steady_clock::now();
         pw_stream_set_control(stream_, SPA_PROP_channelVolumes, fmt_.channels, v.data(), 0);
         log::debug("stream volume {:.3f}", volume_);
-    }
-
-    uint64_t Output::position() {
-        if (flush_applied_.load(std::memory_order_acquire) != flush_seq_.load(std::memory_order_acquire)) {
-            return flush_base_.load(std::memory_order_acquire);
-        }
-        const double played = static_cast<double>(played_fp_.load(std::memory_order_acquire)) / static_cast<double>(played_scale);
-        const TimingSnapshot snap = read_timing();
-        if (!snap.valid || !stream_active_.load(std::memory_order_acquire) || snap.rate_denom == 0 || snap.stream_rate == 0) {
-            return static_cast<uint64_t>(played);
-        }
-        // Frames handed to PipeWire minus what is still queued, in the resampler and on the way to the device, plus
-        // what the device played since the last graph cycle.
-        const double rate = static_cast<double>(snap.stream_rate);
-        const double spd = static_cast<double>(speed_.load(std::memory_order_relaxed));
-        const double delay = static_cast<double>(std::max<int64_t>(snap.delay, 0)) * snap.rate_num * rate / snap.rate_denom;
-        const int64_t steady_now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const double since = active_.load(std::memory_order_acquire) && snap.steady_origin_ns
-                                 ? std::clamp(static_cast<double>(steady_now - snap.steady_origin_ns) * 1e-9 * rate, 0.0, static_cast<double>(snap.size))
-                                 : 0.0;
-        const double audible = played - (static_cast<double>(snap.queued) + static_cast<double>(snap.buffered) + delay - since) * spd;
-        return static_cast<uint64_t>(std::max(static_cast<double>(floor_base_.load(std::memory_order_acquire)), std::min(audible, played)));
-    }
-
-    double Output::latency_ms() {
-        const TimingSnapshot snap = read_timing();
-        if (!snap.valid || snap.rate_denom == 0 || snap.stream_rate == 0) {
-            return -1.0;
-        }
-        const double graph_delay_s = static_cast<double>(std::max<int64_t>(snap.delay, 0)) * snap.rate_num / snap.rate_denom;
-        const double stream_buf_s = static_cast<double>(snap.queued + snap.buffered) / static_cast<double>(snap.stream_rate);
-        return (graph_delay_s + stream_buf_s) * 1000.0;
     }
 
 } // namespace lyren::audio

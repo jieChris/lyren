@@ -27,13 +27,13 @@
 
 using namespace lyren::audio;
 
-TEST_CASE("audio output rejects more channels than the PipeWire format can store") {
-    // Vorbis permits up to 255 channels; PipeWire's raw format and control arrays hold at most 64.
+TEST_CASE("audio output rejects more channels than its format can store") {
+    // Vorbis permits up to 255 channels; PipeWire's raw format and control arrays hold at most 64, CoreAudio output 16.
     std::atomic<uint32_t> wake{0};
     Output output(wake, {});
     const auto result = output.start({22050, 65}, 1);
     REQUIRE_FALSE(result);
-    CHECK(result.error() == "This audio file has more channels than PipeWire supports");
+    CHECK(result.error().starts_with("This audio file has more channels than"));
 }
 
 TEST_CASE("completed audio needs no range buffer for the progress bar") {
@@ -384,7 +384,7 @@ TEST_CASE("truncated FLAC streams surface a decode error and chained Ogg streams
         REQUIRE(file);
         REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), file.get()) == bytes.size());
         REQUIRE(std::fflush(file.get()) == 0);
-        auto spool = Spool::file("/proc/self/fd/" + std::to_string(fileno(file.get())));
+        auto spool = Spool::file("/dev/fd/" + std::to_string(fileno(file.get())));
         auto opened = open_decoder(*spool);
         REQUIRE_MESSAGE(opened, (opened ? std::string{} : opened.error()));
         auto &decoder = *opened;
@@ -402,7 +402,7 @@ TEST_CASE("truncated FLAC streams surface a decode error and chained Ogg streams
         REQUIRE(file);
         REQUIRE(std::fwrite(chained.data(), 1, chained.size(), file.get()) == chained.size());
         REQUIRE(std::fflush(file.get()) == 0);
-        auto spool = Spool::file("/proc/self/fd/" + std::to_string(fileno(file.get())));
+        auto spool = Spool::file("/dev/fd/" + std::to_string(fileno(file.get())));
         auto opened = open_decoder(*spool);
         REQUIRE_MESSAGE(opened, (opened ? std::string{} : opened.error()));
         auto &decoder = *opened;
@@ -458,7 +458,7 @@ TEST_CASE("MP4 decoder bounds box recursion, surfaces corrupt AAC tails, and rej
             REQUIRE(file);
             REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), file.get()) == bytes.size());
             REQUIRE(std::fflush(file.get()) == 0);
-            auto spool = Spool::file("/proc/self/fd/" + std::to_string(fileno(file.get())));
+            auto spool = Spool::file("/dev/fd/" + std::to_string(fileno(file.get())));
             auto opened = open_decoder(*spool);
             if (depth == 8) {
                 REQUIRE_MESSAGE(opened, (opened ? std::string{} : opened.error()));
@@ -482,7 +482,7 @@ TEST_CASE("MP4 decoder bounds box recursion, surfaces corrupt AAC tails, and rej
         REQUIRE(file);
         REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), file.get()) == bytes.size());
         REQUIRE(std::fflush(file.get()) == 0);
-        auto spool = Spool::file("/proc/self/fd/" + std::to_string(fileno(file.get())));
+        auto spool = Spool::file("/dev/fd/" + std::to_string(fileno(file.get())));
         auto opened = open_decoder(*spool);
         REQUIRE_MESSAGE(opened, (opened ? std::string{} : opened.error()));
         auto &decoder = *opened;
@@ -1671,7 +1671,13 @@ TEST_CASE("WSOLA Tempo bypasses at 1x, scales duration accurately, and preserves
     }
 }
 
-TEST_CASE("Player exclusive mode releases on pause, supports paused seek, and falls back when sink is busy") {
+#ifdef __APPLE__
+constexpr bool pipewire_only = true; // the CoreAudio output has no exclusive mode
+#else
+constexpr bool pipewire_only = false;
+#endif
+
+TEST_CASE("Player exclusive mode releases on pause, supports paused seek, and falls back when sink is busy" * doctest::skip(pipewire_only)) {
     lyren::Loop loop;
     lyren::net::Http http;
     Player player(loop, http);

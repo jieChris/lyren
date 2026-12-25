@@ -39,32 +39,59 @@ endif()
 
 # Host system libraries via pkg-config (giflib does not ship a .pc file).
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDBUS REQUIRED IMPORTED_TARGET libsystemd)
-pkg_check_modules(
-  MEDIA
-  REQUIRED
-  IMPORTED_TARGET
-  libcurl
-  libcrypto
-  zlib
-  libmpg123
-  flac
-  fdk-aac
-  ogg
-  opus
-  vorbisfile)
-pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
-pkg_check_modules(
-  UI
-  REQUIRED
-  IMPORTED_TARGET
-  vulkan
-  wayland-client
-  xkbcommon
-  freetype2
-  harfbuzz
-  fontconfig
-  libpng)
+set(LYREN_MEDIA_PKGS libcurl libcrypto zlib libmpg123 flac ogg opus vorbisfile)
+set(LYREN_UI_PKGS vulkan xkbcommon freetype2 harfbuzz fontconfig libpng)
+if(APPLE)
+  # macOS: no systemd, PipeWire or Wayland. C++ libraries must share the GCC
+  # runtime, so TagLib and fdk-aac (gone from Homebrew) are built here.
+  pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET ${LYREN_MEDIA_PKGS})
+  pkg_check_modules(UI REQUIRED IMPORTED_TARGET ${LYREN_UI_PKGS})
+  # Static, and built per build directory (the sources stay shared between presets).
+  set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+  set(BUILD_SHARED_LIBS OFF)
+  set(BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
+  set(BUILD_TESTING_SAVED ${BUILD_TESTING})
+  set(BUILD_TESTING OFF)
+  FetchContent_Declare(
+    fdk_aac
+    URL https://github.com/mstorsjo/fdk-aac/archive/refs/tags/v2.0.3.tar.gz
+    URL_HASH
+      SHA256=e25671cd96b10bad896aa42ab91a695a9e573395262baed4e4a2ff178d6a3a78
+    BINARY_DIR ${CMAKE_BINARY_DIR}/_deps/fdk_aac-build
+    EXCLUDE_FROM_ALL)
+  FetchContent_Declare(
+    taglib
+    URL https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+    URL_HASH
+      SHA256=3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba
+    BINARY_DIR ${CMAKE_BINARY_DIR}/_deps/taglib-build
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(fdk_aac taglib)
+  set(BUILD_TESTING ${BUILD_TESTING_SAVED})
+  # TagLib's own warnings are not ours to fix.
+  target_compile_options(tag PRIVATE -w)
+  target_compile_options(fdk-aac PRIVATE -w)
+  # Both are included the way their installs lay headers out: <taglib/x.h>, <fdk-aac/x.h>.
+  set(staged ${CMAKE_BINARY_DIR}/staged-include)
+  file(GLOB_RECURSE taglib_headers ${taglib_SOURCE_DIR}/taglib/*.h ${taglib_SOURCE_DIR}/taglib/*.tcc)
+  file(COPY ${taglib_headers} DESTINATION ${staged}/taglib)
+  file(GLOB fdk_headers ${fdk_aac_SOURCE_DIR}/libAACdec/include/*.h ${fdk_aac_SOURCE_DIR}/libSYS/include/*.h)
+  file(COPY ${fdk_headers} DESTINATION ${staged}/fdk-aac)
+  add_library(lyren_taglib INTERFACE)
+  target_link_libraries(lyren_taglib INTERFACE tag)
+  target_include_directories(lyren_taglib SYSTEM INTERFACE ${staged} ${staged}/taglib ${taglib_BINARY_DIR})
+  add_library(PkgConfig::TAGLIB ALIAS lyren_taglib)
+  target_link_libraries(PkgConfig::MEDIA INTERFACE fdk-aac)
+  target_include_directories(PkgConfig::MEDIA SYSTEM INTERFACE ${staged})
+else()
+  pkg_check_modules(SDBUS REQUIRED IMPORTED_TARGET libsystemd)
+  pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET ${LYREN_MEDIA_PKGS} fdk-aac)
+  pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
+  pkg_check_modules(UI REQUIRED IMPORTED_TARGET ${LYREN_UI_PKGS} wayland-client)
+  pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
+endif()
 pkg_check_modules(
   IMAGE
   REQUIRED
@@ -76,4 +103,3 @@ pkg_check_modules(
 find_package(GIF REQUIRED)
 pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
-pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)

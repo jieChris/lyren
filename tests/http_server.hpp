@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <atomic>
 #include <charconv>
 #include <format>
 #include <functional>
@@ -12,12 +13,22 @@
 
 namespace lyren::test {
 
+#ifdef __APPLE__
+    // macOS has neither SOCK_CLOEXEC nor accept4.
+    constexpr int sock_cloexec = 0;
+    inline int accept4(int fd, sockaddr *addr, socklen_t *len, int) {
+        return accept(fd, addr, len);
+    }
+#else
+    constexpr int sock_cloexec = SOCK_CLOEXEC;
+#endif
+
     // Real loopback connections; only the remote service is substituted.
     class Server {
     public:
         explicit Server(std::move_only_function<std::string(std::string_view)> respond)
         : respond_(std::move(respond)) {
-            fd_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+            fd_ = socket(AF_INET, SOCK_STREAM | sock_cloexec, 0);
             REQUIRE(fd_ >= 0);
             sockaddr_in address{.sin_family = AF_INET, .sin_addr = {.s_addr = htonl(INADDR_LOOPBACK)}};
             REQUIRE(bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0);
@@ -27,8 +38,11 @@ namespace lyren::test {
             url_ = std::format("http://127.0.0.1:{}", ntohs(address.sin_port));
             thread_ = std::thread([this] {
                 for (;;) {
-                    int client = accept4(fd_, nullptr, nullptr, SOCK_CLOEXEC);
-                    if (client < 0) {
+                    int client = accept4(fd_, nullptr, nullptr, sock_cloexec);
+                    if (client < 0 || stopping_) {
+                        if (client >= 0) {
+                            close(client);
+                        }
                         return;
                     }
                     std::string request;
@@ -69,7 +83,16 @@ namespace lyren::test {
         }
 
         ~Server() {
+            stopping_ = true;
             shutdown(fd_, SHUT_RDWR);
+            // macOS does not wake a blocked accept on shutdown; a connection does.
+            sockaddr_in address{};
+            socklen_t size = sizeof address;
+            if (getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &size) == 0) {
+                const int wake = socket(AF_INET, SOCK_STREAM, 0);
+                connect(wake, reinterpret_cast<sockaddr *>(&address), size);
+                close(wake);
+            }
             thread_.join();
             close(fd_);
         }
@@ -80,6 +103,7 @@ namespace lyren::test {
 
     private:
         int fd_;
+        std::atomic<bool> stopping_ = false;
         std::string url_;
         std::move_only_function<std::string(std::string_view)> respond_;
         std::thread thread_;

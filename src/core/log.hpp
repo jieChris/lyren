@@ -15,6 +15,27 @@ namespace lyren::log {
 
     void write(Level level, std::string_view msg);
 
+    // Where a log call came from, as a default argument. Stands in for std::source_location, whose data GCC on macOS
+    // places under assembler-local labels that the linker can drop with a coalesced neighbour.
+    struct Origin {
+        const char *function = "";
+        const char *file = "";
+        uint32_t line_number = 0;
+
+        static constexpr Origin current(const char *function = __builtin_FUNCTION(), const char *file = __builtin_FILE(), uint32_t line = __builtin_LINE()) {
+            return {function, file, line};
+        }
+        constexpr const char *function_name() const {
+            return function;
+        }
+        constexpr const char *file_name() const {
+            return file;
+        }
+        constexpr uint32_t line() const {
+            return line_number;
+        }
+    };
+
     template <class... A>
     void debug(std::format_string<A...> f, A &&...a) {
         if (min_level <= Level::debug) {

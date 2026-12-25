@@ -198,8 +198,14 @@ namespace lyren::gfx {
 
     Target *Renderer::create_target(wl_display *display, wl_surface *surface) {
         auto t = std::make_unique<Target>();
+#ifdef __APPLE__
+        static_cast<void>(display);
+        VkMetalSurfaceCreateInfoEXT ci{.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT, .pLayer = reinterpret_cast<CAMetalLayer *>(surface)};
+        check(vkCreateMetalSurfaceEXT(ctx_.instance, &ci, nullptr, &t->surface));
+#else
         VkWaylandSurfaceCreateInfoKHR ci{.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR, .display = display, .surface = surface};
         check(vkCreateWaylandSurfaceKHR(ctx_.instance, &ci, nullptr, &t->surface));
+#endif
         for (auto &s : t->slots) {
             init_slot(s, VK_FENCE_CREATE_SIGNALED_BIT);
             VkSemaphoreCreateInfo sci{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};

@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#ifndef __APPLE__
 #include <sys/eventfd.h>
+#endif
 #include <unistd.h>
 
 #include <thread>
@@ -11,6 +13,17 @@
 #include "core/task.hpp"
 
 using namespace lyren;
+
+// A descriptor that never becomes readable on its own.
+static int idle_fd() {
+#ifdef __APPLE__
+    int p[2];
+    pipe(p);
+    return p[0];
+#else
+    return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+#endif
+}
 
 TEST_CASE("posted deferred and timed work can transfer exclusive ownership") {
     Loop loop;
@@ -65,7 +78,7 @@ TEST_CASE("concurrent posts and posts from a running callback all reach the loop
 
 TEST_CASE("cancelling the earliest timer does not wake the loop at its old deadline") {
     Loop loop;
-    int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    int fd = idle_fd();
     int wakeups = 0;
     loop.set_poll_hook({.fd = fd, .after = [&](bool) {
                             ++wakeups;
@@ -82,7 +95,7 @@ TEST_CASE("cancelling the earliest timer does not wake the loop at its old deadl
 
 TEST_CASE("quitting in the before-poll hook cancels the prepared read without waiting") {
     Loop loop;
-    int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    int fd = idle_fd();
     bool prepared = false, waited = false;
     loop.set_poll_hook({.fd = fd,
                         .before =

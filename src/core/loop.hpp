@@ -1,5 +1,9 @@
 #pragma once
 #include <sys/epoll.h>
+#ifdef __APPLE__
+#include <sys/event.h>
+struct lymac_loop;
+#endif
 
 #include <array>
 #include <chrono>
@@ -16,7 +20,8 @@ namespace lyren {
     using Clock = std::chrono::steady_clock;
     using namespace std::chrono_literals;
 
-    // Single-threaded epoll loop. Everything except post() must be called from the loop thread.
+    // Single-threaded epoll loop (kqueue on macOS, driven by the thread's CFRunLoop so Cocoa's own event loop and
+    // its modal tracking keep it running). Everything except post() must be called from the loop thread.
     class Loop {
     public:
         using FdHandler = std::move_only_function<void(uint32_t events)>;
@@ -53,9 +58,7 @@ namespace lyren {
         void set_poll_hook_write(bool want_write);
 
         void run();
-        void quit() {
-            running_ = false;
-        }
+        void quit();
 
     private:
         struct TimerEntry {
@@ -71,9 +74,20 @@ namespace lyren {
         void run_timers();
         void run_posted();
 
+#ifdef __APPLE__
+        friend struct LoopDriver;
+        void dispatch_ready();
+        void before_wait();
+        void run_deferred();
+        int kq_;
+        ::lymac_loop *driver_ = nullptr;
+        uint32_t depth_ = 0; // inside a dispatch: Cocoa's nested run loops must not re-enter
+        bool hook_armed_ = false;
+#else
         int epoll_;
         int timerfd_;
         int eventfd_;
+#endif
         bool running_ = false;
         uint32_t dispatching_ = 0;
         std::flat_map<int, std::unique_ptr<FdHandler>> watches_;
@@ -87,7 +101,11 @@ namespace lyren {
         std::mutex post_mutex_;
         std::vector<std::move_only_function<void() &>> posted_;
         std::vector<std::move_only_function<void() &>> posted_scratch_;
+#ifdef __APPLE__
+        std::array<struct kevent, 16> events_{};
+#else
         std::array<epoll_event, 16> events_{};
+#endif
         PollHook hook_;
         bool hook_write_ = false;
     };

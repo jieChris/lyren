@@ -1,5 +1,7 @@
 #pragma once
+#ifndef __APPLE__
 #include <spa/utils/hook.h>
+#endif
 
 #include <array>
 #include <atomic>
@@ -9,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "audio/decoder.hpp"
@@ -16,12 +19,16 @@
 #include "audio/meter.hpp"
 #include "core/result.hpp"
 
+#ifdef __APPLE__
+struct lymac_audio;
+#else
 struct pw_thread_loop;
 struct pw_context;
 struct pw_core;
 struct pw_registry;
 struct pw_stream;
 struct spa_source;
+#endif
 
 namespace lyren::audio {
 
@@ -96,7 +103,8 @@ namespace lyren::audio {
         }
     };
 
-    // A PipeWire playback stream fed from a one-second ring. The decoder thread writes, PipeWire's realtime thread reads.
+    // A PipeWire playback stream (a CoreAudio output unit on macOS) fed from a one-second ring. The decoder thread
+    // writes, the realtime thread reads.
     class Output {
     public:
         // Run on PipeWire's (non-realtime) thread.
@@ -213,6 +221,22 @@ namespace lyren::audio {
         };
         friend struct StreamEvents;
         friend struct RegistryEvents;
+#ifdef __APPLE__
+        // Realtime-to-control-thread notifications, handled on events_.
+        enum RtEvent : uint32_t {
+            rt_deactivate = 1,
+            rt_transition = 2,
+            rt_drain = 4,
+            rt_quit = 8,
+        };
+        void post_rt(uint32_t event) {
+            rt_events_.fetch_or(event, std::memory_order_release);
+            rt_events_.notify_one();
+        }
+        void run_events(std::stop_token stop);
+        void refresh_devices();
+        void process(float *dst, uint64_t n);
+#endif
         bool ensure_core_locked();
         void disconnect_core_locked();
         void destroy_stream_locked();
@@ -230,7 +254,9 @@ namespace lyren::audio {
         void sync_eq();
         void apply_flush_state(uint32_t s);
         void wake_if_waiting();
+#ifndef __APPLE__
         void process();
+#endif
         void apply_volume();
         void publish(Levels l);
 
@@ -240,6 +266,16 @@ namespace lyren::audio {
         uint64_t stream_id_ = 0;  // incremented on stream create/reconnect/destroy under the PipeWire loop lock
         std::atomic<uint64_t> active_stream_id_{0};
         std::atomic<uint64_t> session_id_{0}; // incremented on start/flush/destroy; preserved across device/rate reconnect
+#ifdef __APPLE__
+        std::recursive_mutex ctl_; // the control side; never taken on the realtime thread
+        lymac_audio *stream_ = nullptr;
+        bool running_ = false;
+        std::atomic<float> stream_volume_{1.f};
+        std::atomic<uint32_t> rt_events_{0};
+        std::atomic<uint64_t> rt_transition_gen_{0}, rt_transition_session_{0};
+        std::atomic<uint32_t> device_rate_{0}, latency_frames_{0};
+        std::jthread events_;
+#else
         pw_thread_loop *loop_ = nullptr;
         pw_context *context_ = nullptr;
         pw_core *core_ = nullptr;
@@ -248,6 +284,7 @@ namespace lyren::audio {
         spa_source *fallback_event_ = nullptr;
         spa_hook listener_{};
         spa_hook registry_listener_{};
+#endif
         Format fmt_;
         std::atomic<bool> active_{false}, stream_active_{false}, pause_ramp_{false}, drained_state_{false}, drain_delivered_{false}, volume_ready_{false}, stream_error_{false};
         float volume_ = 1;

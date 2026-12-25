@@ -1,8 +1,10 @@
 #include "core/loop.hpp"
 
+#ifndef __APPLE__
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/timerfd.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -15,6 +17,7 @@
 
 namespace lyren {
 
+#ifndef __APPLE__
     Loop::Loop()
     : epoll_(epoll_create1(EPOLL_CLOEXEC)),
       timerfd_(timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)),
@@ -79,6 +82,11 @@ namespace lyren {
         }
     }
 
+    void Loop::quit() {
+        running_ = false;
+    }
+#endif
+
     Loop::TimerId Loop::at(Clock::time_point when, std::move_only_function<void() &> fn) {
         TimerId id = next_timer_++;
         timers_.emplace(id, std::move(fn));
@@ -106,6 +114,7 @@ namespace lyren {
         }
     }
 
+#ifndef __APPLE__
     void Loop::arm_timer() {
         prune_timers();
         const Clock::time_point next = timer_heap_.empty() ? Clock::time_point::max() : timer_heap_.front().when;
@@ -120,6 +129,7 @@ namespace lyren {
         }
         timerfd_settime(timerfd_, TFD_TIMER_ABSTIME, &spec, nullptr);
     }
+#endif
 
     void Loop::run_timers() {
         const auto now = Clock::now();
@@ -136,6 +146,7 @@ namespace lyren {
         }
     }
 
+#ifndef __APPLE__
     void Loop::post(std::move_only_function<void() &> fn) {
         bool wake;
         {
@@ -148,6 +159,7 @@ namespace lyren {
             write(eventfd_, &one, sizeof one);
         }
     }
+#endif
 
     void Loop::run_posted() {
         posted_scratch_.clear();
@@ -165,6 +177,7 @@ namespace lyren {
         deferred_.push_back(std::move(fn));
     }
 
+#ifndef __APPLE__
     void Loop::set_poll_hook(PollHook hook) {
         if (hook_.fd >= 0) {
             unwatch(hook_.fd);
@@ -233,5 +246,7 @@ namespace lyren {
             }
         }
     }
+
+#endif
 
 } // namespace lyren

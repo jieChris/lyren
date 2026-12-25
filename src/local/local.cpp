@@ -1,8 +1,13 @@
 #include "local/local.hpp"
 
 #include <sys/epoll.h>
+#ifndef __APPLE__
 #include <sys/inotify.h>
+#endif
 #include <sys/stat.h>
+#ifdef __APPLE__
+#define st_mtim st_mtimespec
+#endif
 #include <taglib/audioproperties.h>
 #include <taglib/fileref.h>
 #include <taglib/tag.h>
@@ -498,6 +503,42 @@ namespace lyren::local {
         }
     }
 
+#ifdef __APPLE__
+    // FSEvents watches each root recursively; the worker's per-directory watches are not needed.
+    void LocalProvider::clear_watches() {
+        loop_.cancel(std::exchange(watch_timer_, 0));
+        std::lock_guard lock(watches_mutex_);
+        ++watch_gen_;
+        watch_paths_.clear();
+        watched_dirs_.clear();
+        ancestor_targets_.clear();
+        watch_fd_ = -1;
+        fs_watch_.reset();
+    }
+
+    void LocalProvider::add_watch(const std::filesystem::path &, uint64_t) {}
+
+    void LocalProvider::watch_missing_root(const std::filesystem::path &root, uint64_t) {
+        std::filesystem::path cur = root;
+        std::error_code ec;
+        while (!cur.empty()) {
+            const auto parent = cur.parent_path();
+            if (parent == cur) {
+                break;
+            }
+            std::string child = cur.filename().string();
+            cur = parent;
+            if (!std::filesystem::is_symlink(cur, ec) && std::filesystem::is_directory(cur, ec)) {
+                auto &targets = ancestor_targets_[normalize_path(cur).native()];
+                if (!child.empty() && !std::ranges::contains(targets, child)) {
+                    targets.push_back(std::move(child));
+                }
+                break;
+            }
+        }
+    }
+
+#else
     void LocalProvider::clear_watches() {
         loop_.cancel(std::exchange(watch_timer_, 0));
         int fd = -1;
@@ -560,6 +601,8 @@ namespace lyren::local {
         }
     }
 
+#endif
+
     bool LocalProvider::is_under_folders(const std::filesystem::path &dir) const {
         const std::string &s = dir.native();
         for (const auto &root : folders_) {
@@ -573,6 +616,42 @@ namespace lyren::local {
         return false;
     }
 
+#ifdef __APPLE__
+    void LocalProvider::sync_watches() {
+        clear_watches();
+        if (folders_.empty()) {
+            return;
+        }
+        std::vector<std::string> roots;
+        {
+            std::lock_guard lock(watches_mutex_);
+            std::error_code ec;
+            for (const auto &dir : folders_) {
+                if (std::filesystem::is_directory(dir, ec)) {
+                    roots.push_back(dir);
+                } else {
+                    watch_missing_root(dir, watch_gen_);
+                }
+            }
+            for (const auto &[anc, _] : ancestor_targets_) {
+                if (!std::ranges::contains(roots, anc)) {
+                    roots.push_back(anc);
+                }
+            }
+        }
+        auto watch = std::make_unique<mac::FsWatch>(loop_, roots, [this](std::span<const mac::FsWatch::Event> events) {
+            on_watch_event(events);
+        });
+        if (!watch->ok()) {
+            log::warn("local library watcher unavailable");
+            return;
+        }
+        std::lock_guard lock(watches_mutex_);
+        fs_watch_ = std::move(watch);
+        watch_fd_ = 0;
+    }
+
+#else
     void LocalProvider::sync_watches() {
         clear_watches();
         watch_limit_warned_ = false;
@@ -604,6 +683,8 @@ namespace lyren::local {
         });
     }
 
+#endif
+
     void LocalProvider::schedule_watch_rescan() {
         loop_.cancel(watch_timer_);
         watch_timer_ = loop_.after(300ms, [this] {
@@ -623,6 +704,59 @@ namespace lyren::local {
         }
     }
 
+#ifdef __APPLE__
+    void LocalProvider::on_watch_event(std::span<const mac::FsWatch::Event> events) {
+        std::lock_guard lock(watches_mutex_);
+        if (watch_fd_ < 0) {
+            return;
+        }
+        bool trigger = false;
+        auto mark_dirty = [&](std::filesystem::path p) {
+            if (!full_rescan_pending_) {
+                if (!std::ranges::contains(dirty_paths_, p)) {
+                    dirty_paths_.push_back(std::move(p));
+                }
+                if (dirty_paths_.size() > 64) {
+                    full_rescan_pending_ = true;
+                    dirty_paths_.clear();
+                }
+            }
+            trigger = true;
+        };
+        for (const auto &e : events) {
+            const std::filesystem::path path = normalize_path(e.path);
+            const std::filesystem::path dir = path.parent_path();
+            const std::string name = path.filename().string();
+            const bool root = std::ranges::contains(folders_, path.native());
+            if (e.rescan || (e.removed && (root || ancestor_targets_.contains(path.native())))) {
+                full_rescan_pending_ = true;
+                trigger = true;
+                continue;
+            }
+            if (const auto anc = ancestor_targets_.find(dir.native()); anc != ancestor_targets_.end() && std::ranges::contains(anc->second, name)) {
+                if (e.dir) {
+                    full_rescan_pending_ = true;
+                    trigger = true;
+                } else if (root) {
+                    mark_dirty(path);
+                }
+                continue;
+            }
+            if (!is_under_folders(dir)) {
+                continue;
+            }
+            if (e.dir || is_supported_audio_file(name)) {
+                mark_dirty(path);
+            } else if (is_sidecar_cover_name(name)) {
+                mark_dirty(dir);
+            }
+        }
+        if (trigger) {
+            schedule_watch_rescan();
+        }
+    }
+
+#else
     void LocalProvider::on_watch_event() {
         std::lock_guard lock(watches_mutex_);
         if (watch_fd_ < 0) {
@@ -707,6 +841,8 @@ namespace lyren::local {
             schedule_watch_rescan();
         }
     }
+
+#endif
 
     void LocalProvider::cancel_scan() {
         {

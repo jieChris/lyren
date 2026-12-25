@@ -1,8 +1,11 @@
 #include "sys/paths.hpp"
 
+#ifndef __APPLE__
 #include <systemd/sd-path.h>
+#endif
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -28,6 +31,32 @@ namespace lyren::paths {
             std::filesystem::path dir;
         };
 
+#ifdef __APPLE__
+        // The XDG variables still win (tests and scripted runs set them); otherwise the macOS per-user locations.
+        enum : uint64_t {
+            SD_PATH_USER_CONFIGURATION,
+            SD_PATH_USER_STATE_PRIVATE,
+            SD_PATH_USER_STATE_CACHE,
+        };
+
+        std::filesystem::path system_path(uint64_t type, const char *suffix = nullptr) {
+            static constexpr std::array<std::pair<const char *, const char *>, 3> dirs{{
+                {"XDG_CONFIG_HOME", "Library/Application Support"},
+                {"XDG_STATE_HOME", "Library/Application Support"},
+                {"XDG_CACHE_HOME", "Library/Caches"},
+            }};
+            const auto [env, library] = dirs[type];
+            std::filesystem::path base;
+            if (const char *v = std::getenv(env); v && *v == '/') {
+                base = v;
+            } else if (const char *home = std::getenv("HOME"); home && *home) {
+                base = std::filesystem::path(home) / library;
+            } else {
+                throw std::system_error(ENOENT, std::generic_category(), "HOME is not set");
+            }
+            return suffix ? base / suffix : base;
+        }
+#else
         std::filesystem::path system_path(uint64_t type, const char *suffix = nullptr) {
             std::unique_ptr<char, decltype(&std::free)> path(nullptr, &std::free);
             if (int r = sd_path_lookup(type, suffix, std::out_ptr(path)); r < 0) {
@@ -35,6 +64,7 @@ namespace lyren::paths {
             }
             return path.get();
         }
+#endif
 
         std::filesystem::path cached_xdg(CachedXdg &slot, uint64_t type, const char *env_var) {
             const char *v = std::getenv(env_var);

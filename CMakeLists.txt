@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 4.0)
 project(lyren VERSION 0.1.11 LANGUAGES C CXX) # x-release-please-version
+if(APPLE)
+    execute_process(COMMAND brew --prefix OUTPUT_VARIABLE HOMEBREW_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
+    # Cocoa, Metal and CoreAudio glue is Objective-C behind a C interface, built by Apple Clang
+    # (CMAKE_OBJC_COMPILER); everything else stays on GCC for C++26 contracts and libstdc++.
+    enable_language(OBJC)
+endif()
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,7 +16,12 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-option(LYREN_LTO "Optimize across translation units in optimized builds" ON)
+if(APPLE)
+    # GCC's LTO plugin does not work with Apple's linker.
+    option(LYREN_LTO "Optimize across translation units in optimized builds" OFF)
+else()
+    option(LYREN_LTO "Optimize across translation units in optimized builds" ON)
+endif()
 option(LYREN_NATIVE "Tune optimized builds for this machine's CPU" OFF)
 option(LYREN_WERROR "Treat project compiler warnings as errors" OFF)
 if(LYREN_LTO)
@@ -24,8 +35,35 @@ include(CTest)
 option(LYREN_TEST_GRAPHICS "Include tests requiring Wayland and Vulkan in CTest" OFF)
 
 include(cmake/Deps.cmake)
-include(cmake/WaylandProtocols.cmake)
+if(NOT APPLE)
+    include(cmake/WaylandProtocols.cmake)
+endif()
 include(cmake/Shaders.cmake)
+
+# Platform backends. Linux: Wayland, PipeWire, systemd and D-Bus. macOS: src/mac, whose
+# include/ directory shadows the few Linux-only headers the shared code includes.
+if(APPLE)
+    set(LYREN_BASE_PLATFORM src/mac/loop.cpp src/mac/runloop.m src/mac/creds.cpp src/mac/keychain.m src/mac/fswatch.cpp src/mac/fswatch.m src/mac/audio_output.cpp src/mac/coreaudio.m)
+    set(LYREN_UI_PLATFORM
+        src/mac/display.cpp
+        src/mac/input.cpp
+        src/mac/clipboard.cpp
+        src/mac/surface.cpp
+        src/mac/window.cpp
+        src/mac/layer.cpp
+        src/mac/cocoa.m)
+    set(LYREN_MODEL_PLATFORM src/mac/bus.cpp src/mac/mpris.cpp src/mac/tray.cpp src/mac/shortcuts.cpp src/mac/system.m)
+else()
+    set(LYREN_BASE_PLATFORM src/sys/creds.cpp src/audio/output.cpp)
+    set(LYREN_UI_PLATFORM
+        src/wl/display.cpp
+        src/wl/input.cpp
+        src/wl/clipboard.cpp
+        src/wl/surface.cpp
+        src/wl/window.cpp
+        src/wl/layer.cpp)
+    set(LYREN_MODEL_PLATFORM src/sys/bus.cpp src/sys/mpris.cpp src/sys/tray.cpp src/sys/portal_shortcuts.cpp)
+endif()
 
 # Icons: every SVG under assets/icons is embedded and looked up by file name.
 file(GLOB ICON_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/icons/*.svg)
@@ -65,7 +103,7 @@ add_library(
     src/core/crypto.cpp
     src/sys/paths.cpp
     src/sys/config.cpp
-    src/sys/creds.cpp
+    ${LYREN_BASE_PLATFORM}
     src/net/http.cpp
     src/net/fetch.cpp
     src/audio/spool.cpp
@@ -78,7 +116,7 @@ add_library(
     src/audio/dec_mp4.cpp
     src/audio/eq.cpp
     src/audio/tempo.cpp
-    src/audio/output.cpp
+    src/audio/output_common.cpp
     src/audio/player.cpp
     src/ncm/crypto.cpp
     src/ncm/xeapi.cpp
@@ -101,22 +139,35 @@ add_library(
     src/media/provider.cpp
     src/media/lyrics.cpp)
 target_include_directories(lyren_base PUBLIC src)
-target_include_directories(lyren_base SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
-target_link_libraries(lyren_base PUBLIC PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS)
-# PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
-set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
+if(APPLE)
+    target_include_directories(lyren_base BEFORE PUBLIC src/mac/include)
+    # Homebrew's .pc files point inside each library's own directory (include/opus); the code includes <opus/...>.
+    target_include_directories(lyren_base SYSTEM PUBLIC ${HOMEBREW_PREFIX}/include)
+    target_compile_options(lyren_base PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_link_libraries(lyren_base PUBLIC PkgConfig::MEDIA "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox" "-framework Security" "-framework Foundation" "-framework CoreServices" objc
+                          PRIVATE glaze Threads::Threads)
+else()
+    target_include_directories(lyren_base SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
+    target_link_libraries(lyren_base PUBLIC PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS)
+    # PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
+    set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
+endif()
 target_compile_options(
     lyren_base
     PUBLIC -Wall
            -Wextra
            -Wno-missing-field-initializers
            $<$<BOOL:${LYREN_WERROR}>:-Werror>
-           --embed-dir=${CMAKE_SOURCE_DIR}/assets
+           $<$<COMPILE_LANGUAGE:C,CXX>:--embed-dir=${CMAKE_SOURCE_DIR}/assets>
            $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
            $<$<COMPILE_LANGUAGE:CXX>:-fcontracts>
            $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CONFIG:Debug>,-fcontract-evaluation-semantic=enforce,-fcontract-evaluation-semantic=ignore>>
            $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-fno-trapping-math;-fno-math-errno;-fno-signed-zeros;-ffunction-sections;-fdata-sections>)
-target_link_options(lyren_base PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,--gc-sections>)
+if(APPLE)
+    target_link_options(lyren_base PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,-dead_strip>)
+else()
+    target_link_options(lyren_base PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,--gc-sections>)
+endif()
 if(LYREN_NATIVE)
     target_compile_options(lyren_base PUBLIC $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-march=native>)
 endif()
@@ -125,12 +176,7 @@ endif()
 add_library(
     lyren_ui STATIC
     ${CMAKE_BINARY_DIR}/generated/icon_data.cpp
-    src/wl/display.cpp
-    src/wl/input.cpp
-    src/wl/clipboard.cpp
-    src/wl/surface.cpp
-    src/wl/window.cpp
-    src/wl/layer.cpp
+    ${LYREN_UI_PLATFORM}
     src/gfx/context.cpp
     src/gfx/renderer.cpp
     src/gfx/image.cpp
@@ -148,14 +194,15 @@ add_library(
     src/ui/frames.cpp
     src/ui/shortcuts.cpp)
 target_link_libraries(lyren_ui PUBLIC lyren_base PkgConfig::UI Vulkan::Headers PRIVATE glaze PkgConfig::IMAGE GIF::GIF nanosvg)
+if(APPLE)
+    target_compile_options(lyren_ui PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_link_libraries(lyren_ui PUBLIC "-framework AppKit" "-framework QuartzCore" "-framework Metal" "-framework UniformTypeIdentifiers")
+endif()
 
 # Headless application models (no Wayland, Vulkan, image or UI dependencies).
 add_library(
     lyren_model STATIC
-    src/sys/bus.cpp
-    src/sys/mpris.cpp
-    src/sys/tray.cpp
-    src/sys/portal_shortcuts.cpp
+    ${LYREN_MODEL_PLATFORM}
     src/local/local.cpp
     src/app/state.cpp
     src/app/store.cpp
@@ -171,7 +218,13 @@ add_library(
     src/app/model/accounts.cpp
     src/app/model/updates.cpp)
 set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "LYREN_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(lyren_model PUBLIC lyren_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+if(APPLE)
+    target_compile_options(lyren_model PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_link_libraries(lyren_model PUBLIC lyren_base glaze "-framework AppKit" "-framework MediaPlayer" "-framework Carbon" "-framework CoreServices"
+                          PRIVATE PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+else()
+    target_link_libraries(lyren_model PUBLIC lyren_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+endif()
 
 add_library(
     lyren_lib STATIC
@@ -202,6 +255,7 @@ add_library(
 target_link_libraries(lyren_lib PUBLIC lyren_model lyren_ui PRIVATE nexus)
 # nexus uses std::atomic_thread_fence internally; GCC emits -Wtsan even through -isystem headers.
 set_source_files_properties(src/app/images.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-tsan>")
+if(NOT APPLE)
 add_wayland_protocols(
     lyren_ui
     ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
@@ -213,6 +267,7 @@ add_wayland_protocols(
     ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
     ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
+endif()
 add_shaders(lyren_ui shaders/ui.vert shaders/ui.frag)
 
 add_executable(lyren src/main.cpp)
@@ -269,9 +324,13 @@ if(BUILD_TESTING)
     target_compile_definitions(lyren_tests PRIVATE LYREN_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
     add_test(NAME unit COMMAND lyren_tests)
     set_tests_properties(unit PROPERTIES ENVIRONMENT "XDG_CACHE_HOME=${CMAKE_BINARY_DIR}/test-cache;NO_PROXY=127.0.0.1;no_proxy=127.0.0.1")
-    add_test(NAME no_alsa COMMAND ${CMAKE_COMMAND} "-DEXECUTABLES=$<TARGET_FILE:lyren>;$<TARGET_FILE:lyren-probe>" -P ${CMAKE_SOURCE_DIR}/tests/no_alsa.cmake)
+    if(NOT APPLE)
+        add_test(NAME no_alsa COMMAND ${CMAKE_COMMAND} "-DEXECUTABLES=$<TARGET_FILE:lyren>;$<TARGET_FILE:lyren-probe>" -P ${CMAKE_SOURCE_DIR}/tests/no_alsa.cmake)
+    endif()
 
-    find_program(LYREN_DBUS_RUN_SESSION dbus-run-session)
+    if(NOT APPLE)
+        find_program(LYREN_DBUS_RUN_SESSION dbus-run-session)
+    endif()
     if(LYREN_DBUS_RUN_SESSION)
         add_executable(lyren_dbus_tests tests/test_dbus.cpp)
         target_link_libraries(lyren_dbus_tests PRIVATE lyren_model lyren_test_main)

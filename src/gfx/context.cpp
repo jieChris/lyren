@@ -10,7 +10,7 @@
 
 namespace lyren::gfx {
 
-    void check(VkResult r, std::source_location origin) {
+    void check(VkResult r, log::Origin origin) {
         if (r < 0) {
             log::error("Vulkan call failed: VkResult {} at {}:{} ({})", static_cast<int>(r), origin.file_name(), origin.line(), origin.function_name());
             std::abort();
@@ -67,17 +67,24 @@ namespace lyren::gfx {
                 validation |= std::string_view(l.layerName) == "VK_LAYER_KHRONOS_validation";
             }
             if (!validation) {
-                log::info("validation layer not installed (pacman -S vulkan-validation-layers)");
+                log::info("validation layer not installed");
             }
         }
 
         VkApplicationInfo app{.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Lyren", .apiVersion = VK_API_VERSION_1_3};
+#ifdef __APPLE__
+        std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME};
+#else
         std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+#endif
         const char *layer = "VK_LAYER_KHRONOS_validation";
         if (validation) {
             exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         }
         VkInstanceCreateInfo ici{.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+#ifdef __APPLE__
+                                 .flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR,
+#endif
                                  .pApplicationInfo = &app,
                                  .enabledLayerCount = validation ? 1u : 0u,
                                  .ppEnabledLayerNames = &layer,
@@ -122,7 +129,12 @@ namespace lyren::gfx {
             vkGetPhysicalDeviceQueueFamilyProperties(pd, &qn, families.data());
             std::optional<uint32_t> qfam;
             for (uint32_t i = 0; i < qn; ++i) {
+#ifdef __APPLE__
+                // Every MoltenVK graphics queue presents to a CAMetalLayer.
+                if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+#else
                 if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && vkGetPhysicalDeviceWaylandPresentationSupportKHR(pd, i, display)) {
+#endif
                     qfam = i;
                     break;
                 }
@@ -158,7 +170,13 @@ namespace lyren::gfx {
         }
         vkGetPhysicalDeviceMemoryProperties(physical, &mem_props_);
 
+#ifdef __APPLE__
+        // A portability implementation must have its subset extension enabled.
+        std::array device_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_portability_subset"};
+        static_cast<void>(display);
+#else
         std::array device_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+#endif
 
         VkPhysicalDeviceVulkan12Features f12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                              .shaderSampledImageArrayNonUniformIndexing = VK_TRUE,

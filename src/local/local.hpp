@@ -18,6 +18,9 @@
 #include "app/store.hpp"
 #include "core/loop.hpp"
 #include "media/provider.hpp"
+#ifdef __APPLE__
+#include "mac/fswatch.hpp"
+#endif
 
 namespace lyren::local {
 
@@ -109,7 +112,11 @@ namespace lyren::local {
         void add_watch(const std::filesystem::path &dir, uint64_t gen);
         void watch_missing_root(const std::filesystem::path &root, uint64_t gen);
         bool is_under_folders(const std::filesystem::path &dir) const;
+#ifdef __APPLE__
+        void on_watch_event(std::span<const mac::FsWatch::Event> events);
+#else
         void on_watch_event();
+#endif
         void schedule_watch_rescan();
         void dispatch_watch_work();
         void scan_paths(std::vector<std::filesystem::path> targets);
@@ -147,7 +154,10 @@ namespace lyren::local {
         bool scanning_ = false;
         bool full_rescan_pending_ = false;
         bool watch_limit_warned_ = false;
-        int watch_fd_ = -1;
+        int watch_fd_ = -1; // macOS: 0 while fs_watch_ runs
+#ifdef __APPLE__
+        std::unique_ptr<mac::FsWatch> fs_watch_;
+#endif
         uint64_t watch_gen_ = 0;
         Loop::TimerId watch_timer_ = 0;
         std::mutex watches_mutex_;

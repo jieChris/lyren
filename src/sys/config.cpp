@@ -1,7 +1,9 @@
 #include "sys/config.hpp"
 
 #include <sys/epoll.h>
+#ifndef __APPLE__
 #include <sys/inotify.h>
+#endif
 #include <unistd.h>
 
 #include <array>
@@ -429,6 +431,40 @@ namespace lyren {
         return {};
     }
 
+    void ConfigWatcher::changed(bool hit, bool themes) {
+        if (!hit && !themes) {
+            return;
+        }
+        themes_changed_ |= themes;
+        loop_.cancel(pending_);
+        pending_ = loop_.after(150ms, [this] {
+            on_change_(std::exchange(themes_changed_, false));
+        });
+    }
+
+#ifdef __APPLE__
+    ConfigWatcher::ConfigWatcher(Loop &loop, std::filesystem::path path, std::move_only_function<void(bool themes_changed)> on_change)
+    : loop_(loop),
+      path_(std::move(path)),
+      on_change_(std::move(on_change)) {
+        // FSEvents watches the config directory recursively, which covers themes/ and saves by rename.
+        const std::array dirs{path_.parent_path().string()};
+        fs_ = std::make_unique<mac::FsWatch>(loop_, dirs, [this](std::span<const mac::FsWatch::Event> events) {
+            const auto themes_dir = path_.parent_path() / "themes";
+            bool hit = false, themes = false;
+            for (const auto &e : events) {
+                const std::filesystem::path p = e.path;
+                hit |= e.rescan || p == path_;
+                themes |= e.rescan || p == themes_dir || (p.parent_path() == themes_dir && p.extension() == ".toml");
+            }
+            changed(hit, themes);
+        });
+    }
+
+    ConfigWatcher::~ConfigWatcher() {
+        loop_.cancel(pending_);
+    }
+#else
     void ConfigWatcher::rebind_themes() {
         if (themes_wd_ >= 0) {
             inotify_rm_watch(fd_, themes_wd_);
@@ -473,14 +509,7 @@ namespace lyren {
                 rebind_themes();
                 themes = true;
             }
-            if (!hit && !themes) {
-                return;
-            }
-            themes_changed_ |= themes;
-            loop_.cancel(pending_);
-            pending_ = loop_.after(150ms, [this] {
-                on_change_(std::exchange(themes_changed_, false));
-            });
+            changed(hit, themes);
         });
     }
 
@@ -491,5 +520,7 @@ namespace lyren {
         }
         loop_.cancel(pending_);
     }
+
+#endif
 
 } // namespace lyren

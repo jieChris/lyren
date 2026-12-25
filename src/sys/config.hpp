@@ -14,6 +14,11 @@
 #include "core/result.hpp"
 #include "media/quality.hpp"
 #include "text/style.hpp"
+#ifdef __APPLE__
+#include <memory>
+
+#include "mac/fswatch.hpp"
+#endif
 
 namespace lyren {
 
@@ -183,14 +188,19 @@ namespace lyren {
 
     private:
         void rebind_themes();
+        void changed(bool hit, bool themes);
 
         Loop &loop_;
         std::filesystem::path path_;
         std::move_only_function<void(bool themes_changed)> on_change_;
+#ifdef __APPLE__
+        std::unique_ptr<mac::FsWatch> fs_;
+#else
         int fd_;
-        bool themes_changed_ = false;
         int dir_wd_ = -1;
         int themes_wd_ = -1;
+#endif
+        bool themes_changed_ = false;
         uint64_t pending_ = 0;
     };
 

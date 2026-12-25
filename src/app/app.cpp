@@ -18,6 +18,9 @@
 #include "text/icons.hpp"
 #include "wl/clipboard.hpp"
 #include "wl/input.hpp"
+#ifdef __APPLE__
+#include "mac/cocoa.h"
+#endif
 
 namespace lyren {
 
@@ -360,6 +363,11 @@ namespace lyren {
             }
         };
         local_.set_folders(config_.config.local.folders);
+#ifdef __APPLE__
+        display_.on_reopen = [this] {
+            show_window("");
+        };
+#endif
         display_.on_outputs_changed = [this] {
             loop_.defer([this] {
                 sync_desktop_lyrics();
@@ -488,10 +496,14 @@ namespace lyren {
         if (!script_.empty()) {
             return log::info("open external requested: {}", target);
         }
+#ifdef __APPLE__
+        lymac_open_external(std::string(target).c_str());
+#else
         pid_t pid;
         std::string arg(target);
         std::array<const char *, 3> argv = {"xdg-open", arg.c_str(), nullptr};
         posix_spawnp(&pid, "xdg-open", nullptr, nullptr, const_cast<char *const *>(argv.data()), environ);
+#endif
     }
 
     void App::create_window() {
@@ -905,7 +917,13 @@ namespace lyren {
         ui::Rect r = bar;
         const float side_w = shell_.sidebar_width(ui, bar.w);
         const float shown = std::clamp(1.f - stage * 2.5f, 0.f, 1.f);
-        if (window_->client_side() && !window_->fullscreen()) {
+#ifdef __APPLE__
+        // The system's traffic lights sit over the sidebar end of the title bar.
+        const bool own_buttons = false;
+#else
+        const bool own_buttons = window_->client_side() && !window_->fullscreen();
+#endif
+        if (own_buttons) {
             const float active = ui.anim(ui.id("win-act"), window_->activated() ? 1.f : 0.f, ui::pace::steady);
             ui::Rect ctl = ui::cut_right(r, 3 * 36 + 2 * 4 + 24);
             if (shown > 0.01f) {

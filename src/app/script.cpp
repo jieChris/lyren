@@ -3,6 +3,9 @@
 #include <linux/input-event-codes.h>
 #include <png.h>
 #include <spawn.h>
+#ifdef __APPLE__
+extern char **environ; // glibc declares it in <unistd.h>
+#endif
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>

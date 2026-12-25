@@ -1,8 +1,13 @@
 #include <malloc.h>
 #include <signal.h>
 #include <sys/epoll.h>
+#ifndef __APPLE__
 #include <sys/signalfd.h>
+#endif
 #include <unistd.h>
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -116,12 +121,27 @@ int main(int argc, char **argv) {
     chld.sa_handler = SIG_DFL;
     chld.sa_flags = SA_NOCLDWAIT;
     sigaction(SIGCHLD, &chld, nullptr);
+#ifdef __APPLE__
+    // No signalfd: the handler writes to a pipe the loop watches.
+    static int signal_pipe[2];
+    pipe(signal_pipe);
+    fcntl(signal_pipe[0], F_SETFL, O_NONBLOCK);
+    fcntl(signal_pipe[1], F_SETFL, O_NONBLOCK);
+    struct sigaction quit_action{};
+    quit_action.sa_handler = [](int sig) {
+        static_cast<void>(write(signal_pipe[1], &sig, sizeof sig));
+    };
+    sigaction(SIGINT, &quit_action, nullptr);
+    sigaction(SIGTERM, &quit_action, nullptr);
+    int sfd = signal_pipe[0];
+#else
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGINT);
     sigaddset(&mask, SIGTERM);
     sigprocmask(SIG_BLOCK, &mask, nullptr);
     int sfd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
+#endif
 
     lyren::Loop loop;
     lyren::Bus bus(loop);
@@ -141,8 +161,13 @@ int main(int argc, char **argv) {
     lyren::ConfigFile config = lyren::load_config();
     lyren::gfx::select_driver(config.config.gpu.device);
     loop.watch(sfd, EPOLLIN, [&](uint32_t) {
+#ifdef __APPLE__
+        int sig;
+        static_cast<void>(read(sfd, &sig, sizeof sig));
+#else
         signalfd_siginfo info;
         read(sfd, &info, sizeof info);
+#endif
         loop.quit();
     });
     lyren::App app(loop, bus, std::move(config), std::move(script), std::move(initial_uris));

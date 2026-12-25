@@ -10,7 +10,6 @@
 #include <iterator>
 #include <ranges>
 #include <map>
-#include <source_location>
 #include <tuple>
 #include <unordered_map>
 
@@ -391,7 +390,7 @@ namespace lyren::ncm {
         constexpr glz::opts lax{.error_on_unknown_keys = false};
 
         template <class T>
-        Result<T> parse(const Reply &r, std::source_location origin = std::source_location::current()) {
+        Result<T> parse(const Reply &r, log::Origin origin = log::Origin::current()) {
             if (!r.error.empty()) {
                 return std::unexpected(r.error);
             }

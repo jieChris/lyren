@@ -1,10 +1,18 @@
 #pragma once
 #include <atomic>
 #include <optional>
-#include <source_location>
+#ifdef __APPLE__
+// MoltenVK: a wl_surface is a CAMetalLayer (see src/mac/include/wl/protocols.hpp).
+#define VK_USE_PLATFORM_METAL_EXT
+#include <vulkan/vulkan.h>
+struct wl_display;
+struct wl_surface;
+#else
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #include <vulkan/vulkan.h>
+#endif
 
+#include "core/log.hpp"
 #include "sys/config.hpp"
 
 namespace lyren::gfx {
@@ -40,6 +48,6 @@ namespace lyren::gfx {
         std::atomic<unsigned> validation_errors_{0};
     };
 
-    void check(VkResult r, std::source_location origin = std::source_location::current());
+    void check(VkResult r, log::Origin origin = log::Origin::current());
 
 } // namespace lyren::gfx

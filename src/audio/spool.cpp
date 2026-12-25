@@ -55,12 +55,14 @@ namespace lyren::audio {
         }
 
         int open_temp_spool(const std::filesystem::path &dir, bool keep_path, std::string &out_path) {
+#ifdef O_TMPFILE
             if (!keep_path) {
                 int fd = ::open(dir.c_str(), O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
                 if (fd >= 0) {
                     return fd;
                 }
             }
+#endif
             std::string tmpl = (dir / ".tmp.XXXXXX").string();
             int fd = ::mkostemp(tmpl.data(), O_CLOEXEC);
             if (fd < 0) {

@@ -10,7 +10,6 @@
 #include <format>
 #include <iterator>
 #include <limits>
-#include <source_location>
 #include <variant>
 
 #include "core/encoding.hpp"
@@ -226,7 +225,7 @@ namespace lyren::bodian {
         constexpr glz::opts lax{.error_on_unknown_keys = false};
 
         template <class T>
-        Result<T> parse(const Reply &reply, std::source_location origin = std::source_location::current()) {
+        Result<T> parse(const Reply &reply, log::Origin origin = log::Origin::current()) {
             if (!reply.error.empty()) {
                 return std::unexpected(reply.error);
             }
