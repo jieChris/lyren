@@ -367,6 +367,9 @@ namespace lyren {
         display_.on_reopen = [this] {
             show_window("");
         };
+        display_.on_terminate = [this] {
+            save_for_exit();
+        };
 #endif
         display_.on_outputs_changed = [this] {
             loop_.defer([this] {
@@ -650,7 +653,7 @@ namespace lyren {
     App::~App() {
         closing_ = true;
         shell_.global_shortcuts = nullptr;
-        shell_.save(window_ ? std::optional{window_->normal_size()} : std::optional{std::pair{saved_w_, saved_h_}}, true);
+        save_for_exit();
         if (lyrics_) {
             close_desktop_lyrics();
         }
@@ -662,6 +665,10 @@ namespace lyren {
         window_.reset();
         loop_.cancel(idle_timer_);
         loop_.cancel(hide_trim_timer_);
+    }
+
+    void App::save_for_exit() {
+        shell_.save(window_ ? std::optional{window_->normal_size()} : std::optional{std::pair{saved_w_, saved_h_}}, true);
         audio::Spool::shutdown_cache();
     }
 

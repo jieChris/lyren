@@ -84,6 +84,7 @@ namespace lyren::wl {
 
     void Surface::attach(lymac_view *view) {
         view_ = view;
+        lymac_view_show(view_);
     }
 
     void Surface::request_frame() {

@@ -37,7 +37,8 @@ namespace lyren::wl {
         wl_output *find_output(std::string_view name) const;
 
         std::move_only_function<void()> on_outputs_changed;
-        std::move_only_function<void()> on_reopen; // the Dock icon was clicked
+        std::move_only_function<void()> on_reopen;    // the Dock icon was clicked
+        std::move_only_function<void()> on_terminate; // ⌘Q, Dock Quit or logout: save now, the process ends next
 
         Loop &loop;
         wl_display *display = nullptr; // non-null, for the renderer's create_target()

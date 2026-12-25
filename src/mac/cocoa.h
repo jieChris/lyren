@@ -48,6 +48,9 @@ void lymac_open_external(const char *target); // URL or file path
 
 // The main window.
 lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height);
+// Orders a new window or panel in. Separate from creation because becoming key reports focus,
+// which the owner can only handle once it holds the view.
+void lymac_view_show(lymac_view *v);
 void lymac_window_set_title(lymac_view *v, const char *title);
 void lymac_window_set_size(lymac_view *v, int width, int height);
 void lymac_window_normal_size(lymac_view *v, int *width, int *height);

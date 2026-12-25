@@ -106,6 +106,8 @@ namespace lyren {
         // Custom tray right-click popup on compositors supporting wlr-layer-shell.
         void toggle_tray_menu(int x, int y);
         void close_tray_menu();
+        // Persists playback state and the window size; the process may end right after.
+        void save_for_exit();
         void render_tray_menu();
         void on_tray_pointer(const wl::PointerEvent &e);
         void on_tray_key(const wl::KeyEvent &e);

@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <Carbon/Carbon.h>
+#include <unistd.h>
 
 #include "cocoa.h"
 #include "runloop.h"
@@ -628,9 +629,21 @@ lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height) {
     [w center];
     w.frameAutosaveName = @"Lyren";
     [w makeFirstResponder:v->view];
-    [w makeKeyAndOrderFront:nil];
     [v->view report_geometry];
     return v;
+}
+
+void lymac_view_show(lymac_view *v) {
+    if (!v->panel) {
+        [v->window makeKeyAndOrderFront:nil];
+    } else if (v->keyboard) {
+        [NSApp activate];
+        [v->window makeKeyAndOrderFront:nil];
+        [v->window makeFirstResponder:v->view];
+    } else {
+        [v->window orderFrontRegardless];
+    }
+    [v->view report_geometry];
 }
 
 void lymac_window_set_title(lymac_view *v, const char *title) {
@@ -732,13 +745,6 @@ lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t displ
                                                 update_passthrough(v);
                                               }];
     [NSRunLoop.mainRunLoop addTimer:v->input_timer forMode:NSRunLoopCommonModes];
-    if (keyboard) {
-        [NSApp activate];
-        [p makeKeyAndOrderFront:nil];
-        [p makeFirstResponder:v->view];
-    } else {
-        [p orderFrontRegardless];
-    }
     [v->view report_geometry];
     return v;
 }
@@ -841,8 +847,11 @@ static void *app_ctx;
 @implementation LyrenAppDelegate
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
     (void)app;
+    // Returning Later or Cancel would hold up logout and shutdown, and the C++ stack that owns
+    // the app cannot unwind from inside this handler: save synchronously, then end at once,
+    // skipping static destructors that would race the audio and network threads.
     app_quit(app_ctx);
-    return NSTerminateCancel;
+    _exit(0);
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     (void)app, (void)visible;

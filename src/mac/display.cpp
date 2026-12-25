@@ -16,7 +16,9 @@ namespace lyren::wl {
       clipboard(std::make_unique<Clipboard>(*this)) {
         lymac_app_init(
             [](void *self) {
-                static_cast<Display *>(self)->loop.quit();
+                if (auto &fn = static_cast<Display *>(self)->on_terminate) {
+                    fn();
+                }
             },
             [](void *self) {
                 if (auto &fn = static_cast<Display *>(self)->on_reopen) {

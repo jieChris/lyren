@@ -311,6 +311,9 @@ namespace lyren::gfx {
         extent.width = std::clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
         extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
 
+        // MoltenVK lacks pre-multiplied; inherit keeps the CAMetalLayer opacity its view chose, and
+        // Core Animation composites pre-multiplied pixels.
+        const VkCompositeAlphaFlagsKHR alpha = caps.supportedCompositeAlpha;
         VkSwapchainCreateInfoKHR ci{
             .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
             .surface = t.surface,
@@ -322,8 +325,9 @@ namespace lyren::gfx {
             .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
             .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
             .preTransform = caps.currentTransform,
-            .compositeAlpha =
-                (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+            .compositeAlpha = (alpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+                              : (alpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)     ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+                                                                                 : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
             .presentMode = VK_PRESENT_MODE_FIFO_KHR,
             .clipped = VK_TRUE,
             .oldSwapchain = t.swapchain,
