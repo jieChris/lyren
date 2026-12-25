@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <ranges>
@@ -19,18 +20,13 @@
 
 #include "core/log.hpp"
 #include "core/string_map.hpp"
+#include "sys/paths.hpp"
 
 namespace lyren::text {
 
     namespace {
-#ifdef __APPLE__
-        // Fontconfig's generic families mean Verdana and Andale Mono here; these are the system's interface fonts.
-        constexpr std::string_view default_latin = ".SF NS,Helvetica Neue,sans-serif", default_cjk = "PingFang SC,Hiragino Sans GB,sans-serif",
-                                   default_mono = ".SF NS Mono,Menlo,monospace";
-#else
         constexpr std::string_view default_latin = "sans-serif", default_cjk = "sans-serif",
                                    default_mono = "SF Mono,IBM Plex Mono,Roboto Mono,Noto Sans Mono,JetBrains Mono,Adwaita Mono,monospace";
-#endif
 
         bool is_generic(std::string_view fam) {
             constexpr std::array<std::string_view, 6> names{"sans-serif", "serif", "monospace", "system-ui", "sans", "ui-sans-serif"};
@@ -95,7 +91,25 @@ namespace lyren::text {
             return Pattern{FcFontMatch(cfg, pat.get(), &res)};
         }
 
-        // Serializes FcInitLoadConfigAndFonts()/FcFini() across background font enumeration and main-thread reloads.
+        FcConfig *load_config() {
+#ifdef __APPLE__
+            static constexpr FcChar8 rules[] = {
+#embed "../mac/fonts.conf" suffix(, 0)
+            };
+            const std::string cache = std::format("<fontconfig><cachedir>{}</cachedir></fontconfig>", (paths::cache_dir() / "fontconfig").string());
+            FcConfig *cfg = FcConfigCreate();
+            for (const FcChar8 *xml : {rules, reinterpret_cast<const FcChar8 *>(cache.c_str())}) {
+                FcConfigParseAndLoadFromMemory(cfg, xml, FcTrue);
+            }
+            // Lists the fonts, and keeps fontconfig from loading its own configuration for what takes the current one.
+            FcConfigSetCurrent(cfg);
+            return cfg;
+#else
+            return FcInitLoadConfigAndFonts();
+#endif
+        }
+
+        // Serializes load_config()/FcFini() across background font enumeration and main-thread reloads.
         std::mutex fc_mutex;
     } // namespace
 
@@ -122,7 +136,7 @@ namespace lyren::text {
         std::vector<FontInfo> out;
         {
             std::lock_guard lock(fc_mutex);
-            FcConfig *cfg = FcInitLoadConfigAndFonts();
+            FcConfig *cfg = load_config();
             if (!cfg) {
                 return out;
             }
@@ -208,7 +222,7 @@ namespace lyren::text {
         FT_Init_FreeType(&ft_);
         {
             std::lock_guard lock(fc_mutex);
-            FcConfig *cfg = FcInitLoadConfigAndFonts();
+            FcConfig *cfg = load_config();
             const auto latin_fam = lyren::trim(spec.latin), cjk_fam = lyren::trim(spec.cjk), numeric_fam = lyren::trim(spec.numeric), lyrics_fam = lyren::trim(spec.lyrics);
 
             StringHashMap<int> face_by_key;

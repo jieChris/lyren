@@ -59,8 +59,6 @@
             </array>
         </dict>
     </array>
-    <key>LSMinimumSystemVersion</key>
-    <string>27.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key>

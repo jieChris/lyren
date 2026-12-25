@@ -1,7 +1,5 @@
 #!/bin/sh
-# Builds Lyren.app from a macOS build directory, bundling the Homebrew dylibs it links.
-# The Vulkan driver (molten-vk) and fontconfig configuration still come from Homebrew:
-# the loader scans every ICD directory, so a bundled MoltenVK would load twice.
+# Builds Lyren.app from a macOS build directory, bundling every Homebrew dylib it links.
 # Usage: [LYREN_CODESIGN_IDENTITY=<identity>] packaging/macos/make-app.sh <build-dir> [<output-dir>]
 # Sign with a real identity so Keychain "Always Allow" survives rebuilds; ad-hoc (-) is the default.
 set -eu
@@ -47,6 +45,10 @@ relink() {
     done
 }
 relink "$contents/MacOS/lyren" "$build/lyren"
+
+# Homebrew's libraries are built for the macOS they were installed on; the bundle needs the newest of them.
+minimum=$(otool -l "$contents/MacOS/lyren" "$frameworks"/*.dylib | awk '$1 == "minos" {print $2}' | sort -V | tail -n 1)
+plutil -insert LSMinimumSystemVersion -string "$minimum" "$contents/Info.plist"
 
 identity=${LYREN_CODESIGN_IDENTITY:--}
 codesign --force --sign "$identity" "$frameworks"/*.dylib

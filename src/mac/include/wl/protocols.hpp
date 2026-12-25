@@ -7,7 +7,7 @@ struct wl_display;
 struct wl_surface;
 struct wl_output;
 
-enum xdg_toplevel_resize_edge : uint32_t {
+enum xdg_toplevel_resize_edge {
     XDG_TOPLEVEL_RESIZE_EDGE_NONE = 0,
     XDG_TOPLEVEL_RESIZE_EDGE_TOP = 1,
     XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM = 2,

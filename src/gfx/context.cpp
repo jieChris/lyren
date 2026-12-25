@@ -73,7 +73,7 @@ namespace lyren::gfx {
 
         VkApplicationInfo app{.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Lyren", .apiVersion = VK_API_VERSION_1_3};
 #ifdef __APPLE__
-        std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME};
+        std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME};
 #else
         std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
 #endif
@@ -82,9 +82,6 @@ namespace lyren::gfx {
             exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         }
         VkInstanceCreateInfo ici{.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-#ifdef __APPLE__
-                                 .flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR,
-#endif
                                  .pApplicationInfo = &app,
                                  .enabledLayerCount = validation ? 1u : 0u,
                                  .ppEnabledLayerNames = &layer,

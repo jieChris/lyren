@@ -1,14 +1,15 @@
 # macOS
 
-Lyren builds on macOS (Apple silicon, macOS 27) with the same UI, renderer and decoders as on Linux. The platform layer is in `src/mac`:
+Lyren builds and runs on macOS (Apple silicon, macOS 26 or later) with the same UI, renderer and decoders as on Linux. The platform layer is in `src/mac`:
 
 | Linux | macOS |
 |---|---|
 | Wayland window, input, text-input-v3, clipboard (`src/wl`) | NSWindow / NSView with a CAMetalLayer, NSTextInputClient, NSPasteboard (`src/mac/cocoa.m`) |
 | wlr-layer-shell (desktop lyrics, tray popup) | borderless transparent NSPanel; clicks outside the input region fall through |
-| Vulkan on Wayland | Vulkan on MoltenVK (`VK_EXT_metal_surface`, portability enumeration) |
+| Vulkan on Wayland | Vulkan on MoltenVK, linked directly (`VK_EXT_metal_surface`) |
 | PipeWire | CoreAudio (`src/mac/audio_output.cpp`, `src/mac/coreaudio.m`) |
 | epoll event loop | kqueue, driven by the main CFRunLoop so it keeps running through live resize and menus (`src/mac/loop.cpp`) |
+| fontconfig's installed configuration | rules built into the app (`src/mac/fonts.conf`) |
 | inotify | FSEvents (`src/mac/fswatch.*`) |
 | systemd-creds | login keychain (`src/mac/creds.cpp`) |
 | MPRIS | Now Playing and the media keys (MPNowPlayingInfoCenter) |
@@ -23,9 +24,7 @@ Lyren builds on macOS (Apple silicon, macOS 27) with the same UI, renderer and d
 The C++ code needs GCC 16 (C++26 contracts, `#embed`, libstdc++'s `std::inplace_vector`); Apple Clang builds only the Objective-C glue, which talks to the C++ side through plain C headers. C++ libraries must use the same runtime, so TagLib and fdk-aac (no longer in Homebrew) are built from source by CMake.
 
 ```sh
-brew install gcc cmake ninja pkgconf molten-vk vulkan-loader vulkan-headers shaderc \
-  curl openssl mpg123 flac libogg opus libvorbis freetype harfbuzz fontconfig libpng \
-  jpeg-turbo webp giflib qrencode sqlite libxkbcommon utf8cpp doctest
+brew bundle --file packaging/macos/Brewfile
 cmake --preset macos
 cmake --build --preset macos -j2
 ./build-macos/lyren
@@ -40,7 +39,7 @@ LYREN_CODESIGN_IDENTITY="Apple Development: …" packaging/macos/make-app.sh bui
 cp -R build-macos/Lyren.app /Applications/
 ```
 
-The script copies the Homebrew libraries Lyren links into `Lyren.app/Contents/Frameworks` and renders the icon from `assets/lyren.svg`. The Vulkan driver (`molten-vk`) and the fontconfig configuration still come from Homebrew. Without `LYREN_CODESIGN_IDENTITY` the bundle is signed ad hoc, and every rebuild then asks again for keychain access to the saved sign-ins; a stable signing identity keeps the "Always Allow" answer.
+The script copies the Homebrew libraries Lyren links into `Lyren.app/Contents/Frameworks` and renders the icon from `assets/lyren.svg`. The bundle runs without Homebrew, on the macOS it was built on or later: Homebrew's libraries target the system they are installed on. Without `LYREN_CODESIGN_IDENTITY` the bundle is signed ad hoc, and every rebuild then asks again for keychain access to the saved sign-ins; a stable signing identity keeps the "Always Allow" answer.
 
 ## Tests
 

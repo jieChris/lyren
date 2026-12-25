@@ -40,12 +40,16 @@ endif()
 # Host system libraries via pkg-config (giflib does not ship a .pc file).
 find_package(PkgConfig REQUIRED)
 set(LYREN_MEDIA_PKGS libcurl libcrypto zlib libmpg123 flac ogg opus vorbisfile)
-set(LYREN_UI_PKGS vulkan xkbcommon freetype2 harfbuzz fontconfig libpng)
+set(LYREN_UI_PKGS xkbcommon freetype2 harfbuzz fontconfig libpng)
 if(APPLE)
   # macOS: no systemd, PipeWire or Wayland. C++ libraries must share the GCC
   # runtime, so TagLib and fdk-aac (gone from Homebrew) are built here.
   pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET ${LYREN_MEDIA_PKGS})
   pkg_check_modules(UI REQUIRED IMPORTED_TARGET ${LYREN_UI_PKGS})
+  # MoltenVK is linked itself, without the Vulkan loader: the app then needs no
+  # driver manifest and never picks up another driver or layer.
+  find_library(MOLTENVK_LIBRARY MoltenVK REQUIRED)
+  target_link_libraries(PkgConfig::UI INTERFACE ${MOLTENVK_LIBRARY})
   # Static, and built per build directory (the sources stay shared between presets).
   set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
   set(BUILD_SHARED_LIBS OFF)
@@ -89,7 +93,7 @@ else()
   pkg_check_modules(SDBUS REQUIRED IMPORTED_TARGET libsystemd)
   pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET ${LYREN_MEDIA_PKGS} fdk-aac)
   pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
-  pkg_check_modules(UI REQUIRED IMPORTED_TARGET ${LYREN_UI_PKGS} wayland-client)
+  pkg_check_modules(UI REQUIRED IMPORTED_TARGET ${LYREN_UI_PKGS} vulkan wayland-client)
   pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 endif()
 pkg_check_modules(

@@ -144,7 +144,11 @@ if(APPLE)
     target_include_directories(lyren_base BEFORE PUBLIC src/mac/include)
     # Homebrew's .pc files point inside each library's own directory (include/opus); the code includes <opus/...>.
     target_include_directories(lyren_base SYSTEM PUBLIC ${HOMEBREW_PREFIX}/include)
-    target_compile_options(lyren_base PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_compile_options(
+        lyren_base
+        PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>
+        # On arm64 GCC notes an old ABI change at every pair of floats, and mistakes an initializer list's storage for a heap block.
+        PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-Wno-psabi;-Wno-free-nonheap-object>)
     target_link_libraries(lyren_base PUBLIC PkgConfig::MEDIA "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox" "-framework Security" "-framework Foundation" "-framework CoreServices" objc
                           PRIVATE glaze Threads::Threads)
 else()
