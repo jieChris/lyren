@@ -9,6 +9,8 @@
 
 namespace lyren {
 
+    struct ShortcutMap;
+
     struct GlobalShortcutInfo {
         std::string id;
         std::string description;
@@ -42,6 +44,10 @@ namespace lyren {
         }
         // Opens the desktop portal's global shortcut configuration UI (v2 ConfigureShortcuts, or v1 BindShortcuts).
         void configure();
+#ifdef __APPLE__
+        // Takes the global bindings of map system-wide in place of the previous ones; null releases them.
+        void bind(const ShortcutMap *map);
+#endif
 
     private:
         friend struct PortalShortcutCalls;

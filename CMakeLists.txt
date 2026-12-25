@@ -51,8 +51,9 @@ if(APPLE)
         src/mac/surface.cpp
         src/mac/window.cpp
         src/mac/layer.cpp
+        src/mac/shortcuts.cpp
         src/mac/cocoa.m)
-    set(LYREN_MODEL_PLATFORM src/mac/bus.cpp src/mac/mpris.cpp src/mac/tray.cpp src/mac/shortcuts.cpp src/mac/system.m)
+    set(LYREN_MODEL_PLATFORM src/mac/bus.cpp src/mac/mpris.cpp src/mac/tray.cpp src/mac/system.m)
 else()
     set(LYREN_BASE_PLATFORM src/sys/creds.cpp src/audio/output.cpp)
     set(LYREN_UI_PLATFORM

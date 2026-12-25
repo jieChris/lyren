@@ -369,7 +369,7 @@ namespace lyren {
         }
         env.notices.clear();
         if (!ui.modal_open()) {
-            recording_shortcut_ = false;
+            record_shortcut(false);
         }
         // A closed account dialog cannot install a late sign-in.
         if (accounts.sign_in().source && !ui.modal_open()) {
@@ -497,6 +497,22 @@ namespace lyren {
         ui.pop_clip();
     }
 
+    void Shell::reload_shortcuts() {
+        shortcuts = ShortcutMap::from(env.config.shortcuts);
+#ifdef __APPLE__
+        // Keys taken system-wide never reach the recorder, so they are released while it listens.
+        if (global_shortcuts) {
+            global_shortcuts->bind(recording_shortcut_ ? nullptr : &shortcuts);
+        }
+#endif
+    }
+
+    void Shell::record_shortcut(bool on) {
+        if (std::exchange(recording_shortcut_, on) != on) {
+            reload_shortcuts();
+        }
+    }
+
     void Shell::show_shortcuts(ui::Ui &ui) {
         struct State {
             std::optional<ShortcutAction> recording;
@@ -529,6 +545,9 @@ namespace lyren {
                         if (is_reserved_shortcut(*captured)) {
                             u.toast(std::string(lyren::tr("This shortcut is reserved")), "keyboard");
                             st.recording.reset();
+                        } else if (spec.group == global_group && is_single_key(*captured)) {
+                            u.toast(std::string(lyren::tr("Global shortcuts need ⌘, ⌥ or ⌃")), "keyboard");
+                            st.recording.reset();
                         } else {
                             const std::string canonical = format_shortcut(*captured, false);
                             const std::string quoted = toml_quote(canonical);
@@ -557,7 +576,7 @@ namespace lyren {
             if (dialog_title(u, r, lyren::tr("Keyboard shortcuts"), {}, u.id("sc-reset"), modified ? lyren::tr("Reset") : std::string_view{}, ui::ButtonKind::ghost,
                              "rotate-ccw")) {
                 st.recording.reset();
-                std::inplace_vector<SettingChange, 20> defaults;
+                std::inplace_vector<SettingChange, std::to_underlying(ShortcutAction::count) + 1> defaults;
                 defaults.push_back({"shortcuts", "single_key", "true"});
                 std::array<std::string, std::to_underlying(ShortcutAction::count)> quoted;
                 for (size_t i = 0; i < all_specs.size(); ++i) {
@@ -589,11 +608,9 @@ namespace lyren {
 #ifdef __APPLE__
             constexpr std::string_view ctrl_cap = "⌘", shift_cap = "⇧";
             constexpr FixedEntry history{{"⌘", "+", "[", "/", "]"}, "Back / Forward"};
-            constexpr bool remote_cli = false; // a running instance takes no commands yet
 #else
             constexpr std::string_view ctrl_cap = "Ctrl", shift_cap = "Shift";
             constexpr FixedEntry history{{"Alt", "+", "←", "/", "→"}, "Back / Forward"};
-            constexpr bool remote_cli = true;
 #endif
             static constexpr std::array<FixedEntry, 7> fixed_nav{{
                 history,
@@ -604,6 +621,7 @@ namespace lyren {
                 {{ctrl_cap, "+", "A"}, "Select all songs"},
                 {{"Esc"}, "Close / Cancel"},
             }};
+#ifndef __APPLE__
             struct CliCmd {
                 std::string_view cmd, label;
             };
@@ -613,8 +631,9 @@ namespace lyren {
                 {"lyren --prev", "Previous"},
                 {"lyren --lyrics", "Desktop lyrics"},
             }};
+#endif
 
-            constexpr float group_h = 24, row_h = 30, gap = 14, cap_h = 22, col_gap = 28, cli_row_h = 32;
+            constexpr float group_h = 24, row_h = 30, gap = 14, cap_h = 22, col_gap = 28;
             const bool two_col = u.width >= 660;
             const auto count_group = [&](std::string_view g) {
                 return static_cast<float>(std::ranges::count(all_specs, g, &ShortcutSpec::group));
@@ -622,16 +641,19 @@ namespace lyren {
             const float playback_h = group_h + count_group("Playback") * row_h;
             const float view_h = group_h + count_group("View") * row_h;
             const float nav_h = group_h + (count_group("Navigation") + static_cast<float>(fixed_nav.size())) * row_h;
-            const bool has_portal = global_shortcuts != nullptr;
-            const float portal_h = has_portal ? 42.f : 0.f;
+#ifdef __APPLE__
+            const float global_h = gap + group_h + count_group(global_group) * row_h;
+#else
+            constexpr float cli_row_h = 32;
+            const float portal_h = global_shortcuts ? 42.f : 0.f;
             const float cli_h = static_cast<float>(cli_cmds.size()) * (cli_row_h + 6.f) - 6.f;
-            const bool has_global = has_portal || remote_cli;
-            const float global_h = has_global ? gap + group_h + portal_h + (remote_cli ? 22.f + cli_h : 0.f) : 0.f;
+            const float global_h = gap + group_h + portal_h + 22.f + cli_h;
+#endif
             const float left_h = playback_h + gap + view_h;
             const float right_h = nav_h + global_h;
             const float total_h = two_col ? std::max(left_h, right_h) : left_h + gap + right_h;
 
-            u.resize_modal(std::min(two_col ? 700.f : 480.f, u.width - 40), std::min(u.height - 56, total_h + 150));
+            u.resize_modal(std::min(two_col ? 700.f : 480.f, u.width - 40), std::min(u.height - 56, total_h + 160));
             const Rect view{r.x, r.y + 100, r.w, std::max(0.f, r.h - 100)};
             const bool scrolls = total_h + 4 > view.h;
             const float content_w = view.w - (scrolls ? 10.f : 0.f);
@@ -699,13 +721,13 @@ namespace lyren {
             };
 
             auto draw_global = [&](float gx, float gy, float gw) {
-                if (!has_global) {
-                    return;
-                }
                 gy += gap;
-                u.label({gx, gy, gw, group_h}, lyren::tr("Global control"), head_st);
+#ifdef __APPLE__
+                draw_group(global_group, gx, gy, gw, false);
+#else
+                u.label({gx, gy, gw, group_h}, lyren::tr(global_group), head_st);
                 gy += group_h;
-                if (has_portal) {
+                if (global_shortcuts) {
                     const bool avail = global_shortcuts->available();
                     const size_t bound_n = static_cast<size_t>(std::ranges::count_if(global_shortcuts->shortcuts(), [](const GlobalShortcutInfo &i) {
                         return !i.trigger.empty();
@@ -722,9 +744,6 @@ namespace lyren {
                         global_shortcuts->configure();
                     }
                     gy += portal_h;
-                }
-                if (!remote_cli) {
-                    return;
                 }
                 u.label({gx, gy, gw, 20}, lyren::tr("CLI commands (for Sway, Niri, or custom keybinds)"), t.style(ui::type::micro, t.faint()));
                 gy += 22;
@@ -755,6 +774,7 @@ namespace lyren {
                     gy += cli_row_h + 6.f;
                 }
                 u.pop_id();
+#endif
             };
 
             const float top_y = view.y - off;
@@ -777,7 +797,7 @@ namespace lyren {
                 draw_global(view.x, y, content_w);
             }
             u.end_scroll();
-            recording_shortcut_ = st.recording.has_value() && u.modal_open();
+            record_shortcut(st.recording.has_value() && u.modal_open());
         });
     }
 

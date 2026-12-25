@@ -2918,6 +2918,15 @@ TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     CHECK(drew(reserved_runs, "This shortcut is reserved"));
     CHECK(scene.setting_changes.empty());
 
+#ifdef __APPLE__
+    // Bound system-wide, a bare letter would no longer type in any app.
+    const auto *global_cap = scene.find("⌃⌥⌘D");
+    REQUIRE(global_cap != nullptr);
+    scene.click(*global_cap);
+    CHECK(drew(scene.key(XKB_KEY_p), "Global shortcuts need ⌘, ⌥ or ⌃"));
+    CHECK(scene.setting_changes.empty());
+#endif
+
     // Pressing Ctrl+Q WHILE recording captures Ctrl+Q instead of quitting the app.
     mute_cap = scene.find("M");
     REQUIRE(mute_cap != nullptr);

@@ -12,6 +12,9 @@
 #include "app/view/draw.hpp"
 #include "app/view/shell.hpp"
 #include "core/i18n.hpp"
+#ifdef __APPLE__
+#include "mac/cocoa.h"
+#endif
 
 namespace lyren {
 
@@ -1806,6 +1809,24 @@ namespace lyren {
 #endif
         rows.bool_setting("close-to-background", lyren::tr("Close to background"), lyren::tr("Keep playing in the background when the window closes"),
                           env_.config.interface.close_to_background, "interface", "close_to_background", false, false);
+#ifdef __APPLE__
+        if (ui.now - default_checked_ >= 5.0) {
+            default_checked_ = ui.now;
+            default_player_ = lymac_is_default_player() != 0;
+        }
+        if (!default_player_ && rows.button("default-player", lyren::tr("Default music player"), lyren::tr("Open audio files in Finder with Lyren; macOS confirms each format"),
+                                            lyren::tr("Set as default"), "music", false, false)) {
+            lymac_make_default_player(
+                [](void *self, int ok) {
+                    auto &page = *static_cast<SettingsPage *>(self);
+                    page.default_player_ = ok != 0;
+                    if (ok) {
+                        page.env_.notify(std::string(lyren::tr("Audio files now open in Lyren")), "music");
+                    }
+                },
+                this);
+        }
+#endif
         rows.bool_setting("check-updates", lyren::tr("Automatic update checks"), lyren::tr("Check GitHub Releases for new versions on startup"),
                           env_.config.interface.check_updates, "interface", "check_updates", false, true);
 

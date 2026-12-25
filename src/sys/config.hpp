@@ -149,6 +149,12 @@ namespace lyren {
             std::string search = "/";
             std::string shortcuts = "?";
             std::string quit = "Ctrl+Q";
+#ifdef __APPLE__
+            std::string global_play_pause = "Ctrl+Alt+Super+Space";
+            std::string global_previous = "Ctrl+Alt+Super+[";
+            std::string global_next = "Ctrl+Alt+Super+]";
+            std::string global_desktop_lyrics = "Ctrl+Alt+Super+D";
+#endif
             bool operator==(const Shortcuts &) const = default;
         } shortcuts;
     };

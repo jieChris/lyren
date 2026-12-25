@@ -12,6 +12,7 @@ Lyren builds on macOS (Apple silicon, macOS 27) with the same UI, renderer and d
 | inotify | FSEvents (`src/mac/fswatch.*`) |
 | systemd-creds | login keychain (`src/mac/creds.cpp`) |
 | MPRIS | Now Playing and the media keys (MPNowPlayingInfoCenter) |
+| XDG portal global shortcuts | system hot keys (Carbon), which need no permission (`src/mac/shortcuts.cpp`) |
 | StatusNotifierItem | menu bar status item |
 | XDG portal colour scheme | system appearance |
 
@@ -58,4 +59,6 @@ ctest --test-dir build-macos --output-on-failure
 - Shortcuts written as `Ctrl+…` use ⌘, `Alt` is ⌥ and `Super` is ⌃, and show as such. The window's fullscreen (the green button, ⌃⌘F) is separate from the now-playing page's immersive mode (its button, F), which enlarges the lyrics within the window as it is; on Linux they are one. Back and forward are ⌘[ and ⌘], settings are ⌘,. Text fields follow the system's editing keys (⌥← by word, ⌘← to the line's start, ⌘⌫, ⌃A …).
 - Config and state live in `~/Library/Application Support/lyren`, the cache in `~/Library/Caches/lyren` (the `XDG_*_HOME` variables still win). Sign-ins are stored in the login keychain under "Lyren".
 - Media keys reach Lyren once it has played something in the session; before that macOS hands them to Music.
-- Exclusive output, global shortcuts and `--toggle` / `--next` / `--open` remote commands to a running instance are not available yet, and their settings are hidden.
+- Global shortcuts are bindings like the others (the `global_*` settings, "Global control" in the shortcut sheet): ⌃⌥⌘ with Space, [, ] and D by default. They need a modifier or a function key.
+- Finder opens audio files, playlists and folders in the running Lyren (Open With, or dropped on the Dock icon). A double click does so where macOS picks Lyren among the players installed; "Set as default" in the general settings claims the remaining audio types, each of which macOS has the user confirm.
+- Exclusive output and `--toggle` / `--next` / `--open` remote commands to a running instance are not available yet, and their settings are hidden.

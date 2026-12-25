@@ -44,8 +44,15 @@ typedef struct lymac_callbacks {
 // A normal start, called before lymac_app_init: takes a place in the Dock and comes to the front. Without it, as in
 // tests and scripted runs, windows show without taking the keyboard from whoever uses the desktop.
 void lymac_app_interactive(void);
-// Sets up NSApplication; quit runs for ⌘Q and the Dock's Quit, reopen when the Dock icon is clicked, settings for ⌘,.
-void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void (*settings)(void *ctx), void *ctx);
+typedef struct {
+    void *ctx;
+    void (*quit)(void *ctx);                                     // ⌘Q and the Dock's Quit
+    void (*reopen)(void *ctx);                                   // the Dock icon was clicked
+    void (*settings)(void *ctx);                                 // ⌘,
+    void (*open)(void *ctx, const char *const *uris, int count); // from Finder, or dropped on the Dock icon
+} lymac_app_callbacks;
+// Sets up NSApplication.
+void lymac_app_init(const lymac_app_callbacks *cb);
 enum {
     lymac_menu_about,
     lymac_menu_settings,
@@ -64,6 +71,24 @@ enum {
 void lymac_app_menu(const char *const *titles);
 void lymac_app_activate(void);
 void lymac_open_external(const char *target); // URL or file path
+
+// Whether Finder opens audio files with this app. An unbundled build, which cannot be chosen, says it does.
+int lymac_is_default_player(void);
+// macOS has the user confirm every audio type, one after another; ok is 0 once one is turned down.
+void lymac_make_default_player(void (*done)(void *ctx, int ok), void *ctx);
+
+enum {
+    lymac_hot_play_pause,
+    lymac_hot_previous,
+    lymac_hot_next,
+    lymac_hot_lyrics,
+    lymac_hot_count,
+};
+typedef struct {
+    uint32_t keysym, mods;
+} lymac_hot_key;
+// Takes lymac_hot_count keys system-wide in place of the previous ones; keysym 0 leaves one out.
+void lymac_hot_keys(const lymac_hot_key *keys, void (*pressed)(void *ctx, int which), void *ctx);
 
 // The main window.
 lymac_view *lymac_window_new(const lymac_callbacks *cb, int width, int height);

@@ -153,9 +153,7 @@ namespace lyren {
         bool open_uris(std::span<const std::string> uris);
         // Opens the keyboard shortcut reference sheet modal.
         void show_shortcuts(ui::Ui &ui);
-        void reload_shortcuts() {
-            shortcuts = ShortcutMap::from(env.config.shortcuts);
-        }
+        void reload_shortcuts();
 
         WindowActions window;
         Env env;
@@ -195,6 +193,7 @@ namespace lyren {
         Task<void> open_local_paths(uint64_t gen, std::vector<std::string> paths);
         void page(ui::Ui &ui, ui::Rect area);
         void keys(ui::Ui &ui);
+        void record_shortcut(bool on);
 
         struct PendingImport {
             std::string content;

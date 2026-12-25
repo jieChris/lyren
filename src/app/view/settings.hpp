@@ -61,6 +61,10 @@ namespace lyren {
 
         audio::Follower meter_{};
         double meter_time_ = 0, cache_checked_ = -100, outputs_checked_ = -100;
+#ifdef __APPLE__
+        double default_checked_ = -100;
+        bool default_player_ = true; // Finder opens audio files with Lyren
+#endif
         std::vector<std::pair<std::string, std::string>> cached_outputs_;
         uint64_t audio_cache_bytes_ = 0, pinned_cache_bytes_ = 0;
         bool cache_query_pending_ = false;

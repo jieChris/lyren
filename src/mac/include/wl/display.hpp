@@ -40,6 +40,7 @@ namespace lyren::wl {
         std::move_only_function<void()> on_reopen;    // the Dock icon was clicked
         std::move_only_function<void()> on_terminate; // ⌘Q, Dock Quit or logout: save now, the process ends next
         std::move_only_function<void()> on_settings;  // ⌘, or the app menu
+        std::move_only_function<void(std::vector<std::string> uris)> on_open; // from Finder, or dropped on the Dock icon
 
         // Builds the menu bar in the interface language.
         void update_menu();

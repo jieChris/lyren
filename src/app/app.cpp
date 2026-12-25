@@ -378,6 +378,11 @@ namespace lyren {
             shell_.browser.open(Page::settings);
             request_redraw();
         };
+        display_.on_open = [this](std::vector<std::string> uris) {
+            show_window("");
+            shell_.open_uris(uris);
+            request_redraw();
+        };
         display_.on_terminate = [this] {
             save_for_exit();
         };
@@ -454,6 +459,7 @@ namespace lyren {
                                                                      },
                                                              });
             shell_.global_shortcuts = global_shortcuts_.get();
+            shell_.reload_shortcuts();
             shell_.playback.on_publish = [this] {
                 update_tray();
             };

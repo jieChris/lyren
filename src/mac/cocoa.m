@@ -31,65 +31,26 @@ static uint32_t button_of(NSEvent *e) {
     }
 }
 
+static const struct {
+    uint16_t code;
+    uint32_t keysym;
+} special_keys[] = {
+    {kVK_Return, 0xff0d}, {kVK_ANSI_KeypadEnter, 0xff8d}, {kVK_Tab, 0xff09}, {kVK_Space, 0x20}, {kVK_Escape, 0xff1b},
+    {kVK_Delete, 0xff08}, {kVK_ForwardDelete, 0xffff}, {kVK_Home, 0xff50}, {kVK_End, 0xff57}, {kVK_PageUp, 0xff55}, {kVK_PageDown, 0xff56},
+    {kVK_LeftArrow, 0xff51}, {kVK_UpArrow, 0xff52}, {kVK_RightArrow, 0xff53}, {kVK_DownArrow, 0xff54},
+    {kVK_F1, 0xffbe}, {kVK_F2, 0xffbf}, {kVK_F3, 0xffc0}, {kVK_F4, 0xffc1}, {kVK_F5, 0xffc2}, {kVK_F6, 0xffc3},
+    {kVK_F7, 0xffc4}, {kVK_F8, 0xffc5}, {kVK_F9, 0xffc6}, {kVK_F10, 0xffc7}, {kVK_F11, 0xffc8}, {kVK_F12, 0xffc9},
+};
+
 // xkb keysyms: special keys by virtual key code, the rest from the character they type.
 static uint32_t keysym_of(NSEvent *e) {
-    switch (e.keyCode) {
-        case kVK_Return:
-            return 0xff0d;
-        case kVK_ANSI_KeypadEnter:
-            return 0xff8d;
-        case kVK_Tab:
-            return (e.modifierFlags & NSEventModifierFlagShift) ? 0xfe20 : 0xff09;
-        case kVK_Space:
-            return 0x20;
-        case kVK_Delete:
-            return 0xff08;
-        case kVK_ForwardDelete:
-            return 0xffff;
-        case kVK_Escape:
-            return 0xff1b;
-        case kVK_Home:
-            return 0xff50;
-        case kVK_End:
-            return 0xff57;
-        case kVK_PageUp:
-            return 0xff55;
-        case kVK_PageDown:
-            return 0xff56;
-        case kVK_LeftArrow:
-            return 0xff51;
-        case kVK_UpArrow:
-            return 0xff52;
-        case kVK_RightArrow:
-            return 0xff53;
-        case kVK_DownArrow:
-            return 0xff54;
-        case kVK_F1:
-            return 0xffbe;
-        case kVK_F2:
-            return 0xffbf;
-        case kVK_F3:
-            return 0xffc0;
-        case kVK_F4:
-            return 0xffc1;
-        case kVK_F5:
-            return 0xffc2;
-        case kVK_F6:
-            return 0xffc3;
-        case kVK_F7:
-            return 0xffc4;
-        case kVK_F8:
-            return 0xffc5;
-        case kVK_F9:
-            return 0xffc6;
-        case kVK_F10:
-            return 0xffc7;
-        case kVK_F11:
-            return 0xffc8;
-        case kVK_F12:
-            return 0xffc9;
-        default:
-            break;
+    if (e.keyCode == kVK_Tab && (e.modifierFlags & NSEventModifierFlagShift)) {
+        return 0xfe20;
+    }
+    for (size_t i = 0; i < sizeof special_keys / sizeof *special_keys; ++i) {
+        if (special_keys[i].code == e.keyCode) {
+            return special_keys[i].keysym;
+        }
     }
     NSString *chars = e.charactersIgnoringModifiers;
     if (chars.length == 0) {
@@ -101,6 +62,16 @@ static uint32_t keysym_of(NSEvent *e) {
         return 0;
     }
     return cp < 0x100 ? cp : 0x01000000 | cp;
+}
+
+static void send_urls(NSArray<NSURL *> *urls, void (*cb)(void *, const char *const *, int), void *ctx) {
+    const char **list = malloc(urls.count * sizeof *list);
+    int n = 0;
+    for (NSURL *u in urls) {
+        list[n++] = u.absoluteString.UTF8String;
+    }
+    cb(ctx, list, n);
+    free(list);
 }
 
 static uint32_t now_ms(NSEvent *e) {
@@ -581,14 +552,7 @@ static const char *utf8(id string) {
     if (!urls.count || !owner->cb.drop) {
         return NO;
     }
-    const char *list[64];
-    int n = 0;
-    for (NSURL *u in urls) {
-        if (n < 64) {
-            list[n++] = u.absoluteString.UTF8String;
-        }
-    }
-    owner->cb.drop(owner->cb.ctx, list, n);
+    send_urls(urls, owner->cb.drop, owner->cb.ctx);
     return YES;
 }
 
@@ -977,10 +941,7 @@ char *lymac_clipboard_get_text(void) {
 @interface LyrenAppDelegate : NSObject <NSApplicationDelegate>
 @end
 
-static void (*app_quit)(void *);
-static void (*app_reopen)(void *);
-static void (*app_settings)(void *);
-static void *app_ctx;
+static lymac_app_callbacks app_cb;
 
 @implementation LyrenAppDelegate
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
@@ -988,13 +949,17 @@ static void *app_ctx;
     // Returning Later or Cancel would hold up logout and shutdown, and the C++ stack that owns
     // the app cannot unwind from inside this handler: save synchronously, then end at once,
     // skipping static destructors that would race the audio and network threads.
-    app_quit(app_ctx);
+    app_cb.quit(app_cb.ctx);
     _exit(0);
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     (void)app, (void)visible;
-    app_reopen(app_ctx);
+    app_cb.reopen(app_cb.ctx);
     return NO;
+}
+- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
+    (void)app;
+    send_urls(urls, app_cb.open, app_cb.ctx);
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     (void)n;
@@ -1004,7 +969,7 @@ static void *app_ctx;
 }
 - (void)openSettings:(id)sender {
     (void)sender;
-    app_settings(app_ctx);
+    app_cb.settings(app_cb.ctx);
 }
 @end
 
@@ -1073,14 +1038,11 @@ void lymac_app_menu(const char *const *titles) {
     NSApp.windowsMenu = window;
 }
 
-void lymac_app_init(void (*quit)(void *ctx), void (*reopen)(void *ctx), void (*settings)(void *ctx), void *ctx) {
+void lymac_app_init(const lymac_app_callbacks *cb) {
     if (!launch_pool) {
         launch_pool = objc_autoreleasePoolPush();
     }
-    app_quit = quit;
-    app_reopen = reopen;
-    app_settings = settings;
-    app_ctx = ctx;
+    app_cb = *cb;
     [NSApplication sharedApplication];
     NSApp.activationPolicy = interactive ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
     app_delegate = [LyrenAppDelegate new];
@@ -1108,4 +1070,115 @@ void lymac_open_external(const char *target) {
         return;
     }
     [ws openURL:url];
+}
+
+// The audio types Info.plist lists first.
+static NSArray<NSString *> *audio_types(void) {
+    NSArray<NSDictionary *> *documents = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDocumentTypes"];
+    return documents.firstObject[@"LSItemContentTypes"];
+}
+
+static bool opens_type(NSString *type) {
+    NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:[UTType typeWithIdentifier:type]];
+    return app && [[NSBundle bundleWithURL:app].bundleIdentifier isEqualToString:NSBundle.mainBundle.bundleIdentifier];
+}
+
+int lymac_is_default_player(void) {
+    for (NSString *type in audio_types()) {
+        if (!opens_type(type)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void make_default(NSUInteger from, void (*done)(void *, int), void *ctx) {
+    NSArray<NSString *> *types = audio_types();
+    while (from < types.count && opens_type(types[from])) {
+        ++from;
+    }
+    if (from == types.count) {
+        done(ctx, 1);
+        return;
+    }
+    [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:NSBundle.mainBundle.bundleURL
+                                          toOpenContentType:[UTType typeWithIdentifier:types[from]]
+                                          completionHandler:^(NSError *error) {
+                                            dispatch_async(dispatch_get_main_queue(), ^{
+                                              if (error) {
+                                                  done(ctx, 0);
+                                              } else {
+                                                  make_default(from + 1, done, ctx);
+                                              }
+                                            });
+                                          }];
+}
+
+void lymac_make_default_player(void (*done)(void *ctx, int ok), void *ctx) {
+    make_default(0, done, ctx);
+}
+
+// Hot keys.
+
+static void (*hot_pressed)(void *, int);
+static void *hot_ctx;
+
+static OSStatus on_hot_key(EventHandlerCallRef next, EventRef e, void *data) {
+    (void)next, (void)data;
+    EventHotKeyID id;
+    GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof id, NULL, &id);
+    hot_pressed(hot_ctx, (int)id.id);
+    return noErr;
+}
+
+// The key that types a keysym on the current layout, adding Shift where the character needs it; -1 for none.
+static int key_code_of(uint32_t keysym, uint32_t *mods) {
+    for (size_t i = 0; i < sizeof special_keys / sizeof *special_keys; ++i) {
+        if (special_keys[i].keysym == keysym) {
+            return special_keys[i].code;
+        }
+    }
+    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    CFDataRef data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    const UCKeyboardLayout *layout = data ? (const UCKeyboardLayout *)CFDataGetBytePtr(data) : NULL;
+    int found = -1;
+    for (uint32_t shift = 0; layout && found < 0 && shift <= mod_shift; ++shift) {
+        // The keypad, which starts past the grave key, repeats characters of the main block.
+        for (UInt16 code = 0; found < 0 && code <= kVK_ANSI_Grave; ++code) {
+            UInt32 dead = 0;
+            UniChar typed[4];
+            UniCharCount length = 0;
+            UCKeyTranslate(layout, code, kUCKeyActionDown, shift ? shiftKey >> 8 : 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &length, typed);
+            if (length == 1 && typed[0] == keysym) {
+                found = code;
+                *mods |= shift;
+            }
+        }
+    }
+    CFRelease(source);
+    return found;
+}
+
+void lymac_hot_keys(const lymac_hot_key *keys, void (*pressed)(void *ctx, int which), void *ctx) {
+    static EventHandlerRef handler;
+    static EventHotKeyRef taken[lymac_hot_count];
+    hot_pressed = pressed;
+    hot_ctx = ctx;
+    if (!handler) {
+        const EventTypeSpec type = {kEventClassKeyboard, kEventHotKeyPressed};
+        InstallApplicationEventHandler(on_hot_key, 1, &type, NULL, &handler);
+    }
+    for (int i = 0; i < lymac_hot_count; ++i) {
+        if (taken[i]) {
+            UnregisterEventHotKey(taken[i]);
+            taken[i] = NULL;
+        }
+        uint32_t mods = keys[i].mods;
+        const int code = keys[i].keysym ? key_code_of(keys[i].keysym, &mods) : -1;
+        if (code >= 0) {
+            const UInt32 carbon = ((mods & mod_shift) ? shiftKey : 0) | ((mods & mod_ctrl) ? cmdKey : 0) | ((mods & mod_alt) ? optionKey : 0) |
+                                  ((mods & mod_super) ? controlKey : 0);
+            RegisterEventHotKey((UInt32)code, carbon, (EventHotKeyID){'lyrn', (UInt32)i}, GetApplicationEventTarget(), 0, &taken[i]);
+        }
+    }
 }

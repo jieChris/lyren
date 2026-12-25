@@ -16,23 +16,34 @@ namespace lyren::wl {
       display(reinterpret_cast<wl_display *>(this)),
       input(std::make_unique<Input>(*this)),
       clipboard(std::make_unique<Clipboard>(*this)) {
-        lymac_app_init(
-            [](void *self) {
-                if (auto &fn = static_cast<Display *>(self)->on_terminate) {
-                    fn();
-                }
-            },
-            [](void *self) {
-                if (auto &fn = static_cast<Display *>(self)->on_reopen) {
-                    fn();
-                }
-            },
-            [](void *self) {
-                if (auto &fn = static_cast<Display *>(self)->on_settings) {
-                    fn();
-                }
-            },
-            this);
+        const lymac_app_callbacks callbacks{
+            .ctx = this,
+            .quit =
+                [](void *self) {
+                    if (auto &fn = static_cast<Display *>(self)->on_terminate) {
+                        fn();
+                    }
+                },
+            .reopen =
+                [](void *self) {
+                    if (auto &fn = static_cast<Display *>(self)->on_reopen) {
+                        fn();
+                    }
+                },
+            .settings =
+                [](void *self) {
+                    if (auto &fn = static_cast<Display *>(self)->on_settings) {
+                        fn();
+                    }
+                },
+            .open =
+                [](void *self, const char *const *uris, int count) {
+                    if (auto &fn = static_cast<Display *>(self)->on_open) {
+                        fn({uris, uris + count});
+                    }
+                },
+        };
+        lymac_app_init(&callbacks);
         update_outputs();
         lymac_watch_screens(
             [](void *self) {

@@ -71,9 +71,12 @@ namespace lyren {
 #ifdef __APPLE__
         // The shared file, with the defaults and hints that differ here.
         static const std::string text = [&] {
-            constexpr std::array<std::pair<std::string_view, std::string_view>, 9> edits{{
+            constexpr std::array<std::pair<std::string_view, std::string_view>, 10> edits{{
                 {"close_to_background = false", "close_to_background = true"},
                 {"fullscreen = \"F11\"", "# Immersive mode on the now-playing page; the window's own fullscreen is Control+Command+F.\nfullscreen = \"F\""},
+                {"quit = \"Ctrl+Q\"\n", "quit = \"Ctrl+Q\"\n# These also work while another app is in front, and need Ctrl, Alt or Super.\n"
+                                       "global_play_pause = \"Ctrl+Alt+Super+Space\"\nglobal_previous = \"Ctrl+Alt+Super+[\"\n"
+                                       "global_next = \"Ctrl+Alt+Super+]\"\nglobal_desktop_lyrics = \"Ctrl+Alt+Super+D\"\n"},
                 {"# Allow single-key", "# In bindings Ctrl is Command, Alt is Option and Super is Control.\n# Allow single-key"},
                 {"follows the desktop color-scheme portal", "follows the system appearance"},
                 {"~/.config/lyren", "~/Library/Application Support/lyren"},

@@ -34,6 +34,12 @@ namespace lyren {
             {ShortcutAction::search, "Navigation", "search", "Search music", false, true, &Config::Shortcuts::search},
             {ShortcutAction::shortcuts, "Navigation", "shortcuts", "Keyboard shortcuts", false, false, &Config::Shortcuts::shortcuts},
             {ShortcutAction::quit, "Navigation", "quit", "Quit", false, true, &Config::Shortcuts::quit},
+#ifdef __APPLE__
+            {ShortcutAction::global_play_pause, global_group, "global_play_pause", "Play / Pause", false, false, &Config::Shortcuts::global_play_pause},
+            {ShortcutAction::global_previous, global_group, "global_previous", "Previous", false, false, &Config::Shortcuts::global_previous},
+            {ShortcutAction::global_next, global_group, "global_next", "Next", false, false, &Config::Shortcuts::global_next},
+            {ShortcutAction::global_desktop_lyrics, global_group, "global_desktop_lyrics", "Desktop lyrics", false, false, &Config::Shortcuts::global_desktop_lyrics},
+#endif
         }};
 
         struct NamedKey {

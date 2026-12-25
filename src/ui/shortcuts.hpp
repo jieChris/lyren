@@ -40,6 +40,12 @@ namespace lyren {
         search,
         shortcuts,
         quit,
+#ifdef __APPLE__
+        global_play_pause,
+        global_previous,
+        global_next,
+        global_desktop_lyrics,
+#endif
         count
     };
 
@@ -52,6 +58,9 @@ namespace lyren {
         bool allow_with_focus;
         std::string Config::Shortcuts::*member;
     };
+
+    // The group of the bindings that work while another app is in front; elsewhere the desktop portal holds them.
+    inline constexpr std::string_view global_group = "Global control";
 
     // What ShortcutAction::fullscreen does: on macOS the stage enlarges within the window, apart from the window's own
     // fullscreen.
