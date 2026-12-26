@@ -319,7 +319,7 @@ namespace lyren {
         // Moves on from the current song, which cannot be played, or stops after a run of them.
         void skip_unplayable(std::string_view reason, bool preview = false);
         void replace(std::vector<Track> list, int i, bool clear_failures = true);
-        void start(double at = 0, bool play = true, int direction = 1);
+        void start(double at = 0, bool play = true, int direction = 1, Quality limit = Quality::master);
         void step(int delta, bool automatic);
         // Stops the output and forgets the stream; the song stays current.
         void halt();
@@ -372,6 +372,7 @@ namespace lyren {
         State last_state_ = State::idle;
         bool want_play_ = false, fetching_ = false;
         bool retried_ = false, counted_ = false;
+        Quality quality_ = Quality::master; // asked for the current song: the setting, or less where the service lacks the file
         static constexpr size_t max_failures = 5;
         size_t failures_ = 0;                           // consecutive failures, including across radio batches
         std::inplace_vector<int, max_failures> failed_; // failed indices in the current queue

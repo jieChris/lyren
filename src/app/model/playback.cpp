@@ -7,6 +7,7 @@
 #include <cmath>
 #include <format>
 #include <ranges>
+#include <utility>
 
 #include "app/state.hpp"
 #include "core/crypto.hpp"
@@ -1201,13 +1202,14 @@ namespace lyren {
         lyrics_task_.await_suspend({}).resume();
     }
 
-    void Playback::start(double at, bool play, int direction) {
+    void Playback::start(double at, bool play, int direction, Quality limit) {
         if (!current()) {
             return;
         }
         ++play_gen_;
         skip_direction_ = direction;
         retried_ = counted_ = false;
+        quality_ = std::min(env_.config.playback.quality, limit);
         want_play_ = play;
         fetching_ = true;
         // The old stream's window no longer applies until the new one arrives.
@@ -1247,7 +1249,7 @@ namespace lyren {
     Task<void> Playback::load_track(Track t) {
         std::shared_ptr<audio::Spool> spool;
         Stream s;
-        const Quality quality = env_.config.playback.quality;
+        const Quality quality = quality_;
         const std::string sid = source_id(t.source, t.instance);
         if (prefetch_.spool && same_track_key(prefetch_.key, t) && prefetch_.source_gen == source_gen_[sid] && prefetch_.signed_in == env_.signed_in(t.source, t.instance) &&
             prefetch_.quality == quality && !(prefetch_.stream.trial && skip_trials())) {
@@ -1348,6 +1350,7 @@ namespace lyren {
         skip_direction_ = 1;
         last_pos_ = resume_at_ = 0;
         pending_song_seek_.reset();
+        quality_ = prefetch_.quality;
         Stream s = std::move(prefetch_.stream);
         prefetch_ = {};
         clip_start_ = s.trial_start;
@@ -1625,9 +1628,11 @@ namespace lyren {
             }
             if (s == State::failed) {
                 const long status = player_.failed_status();
-                // Stream URLs expire; fetch a new one and carry on from here.
-                if (status == 403 && !retried_) {
-                    start(last_pos_, want_play_, skip_direction_);
+                const bool expired = status == 403 && !retried_;
+                // Stream URLs expire, and services list files they do not have: carry on from here with a new URL or
+                // the next quality down, and move past the song once none is left.
+                if (expired || (status >= 400 && quality_ > Quality::standard)) {
+                    start(last_pos_, want_play_, skip_direction_, expired ? quality_ : static_cast<Quality>(std::to_underlying(quality_) - 1));
                     retried_ = true;
                 } else if (status >= 400) {
                     skip_unplayable(player_.error());
