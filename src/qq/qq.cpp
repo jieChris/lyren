@@ -62,13 +62,9 @@ namespace lyren::qq {
         };
         // Bytes of the song's file whose name starts with prefix, 0 if there is none.
         uint64_t file_size(const QFile &f, std::string_view prefix) {
-            const auto newer = [&](size_t i) {
-                return f.size_new && i < f.size_new->size() ? (*f.size_new)[i] : 0;
-            };
-            return prefix == "AI00"   ? newer(0)
+            return prefix == "AI00"   ? (f.size_new && !f.size_new->empty() ? f.size_new->front() : 0)
                    : prefix == "RS01" ? f.size_hires
                    : prefix == "F000" ? f.size_flac
-                   : prefix == "O800" ? newer(3)
                    : prefix == "M800" ? f.size_320mp3
                    : prefix == "O600" ? f.size_192ogg
                    : prefix == "M500" ? f.size_128mp3
@@ -1481,6 +1477,7 @@ namespace lyren::qq {
             co_return std::unexpected("QQ Music returned no playback details for this song");
         }
         // Down from the quality asked for; the preview clip comes last, for songs that need a membership.
+        // Without the 320 kbps Ogg (O800): QQ lists it for songs that lack it, and every song with one has the MP3 too.
         struct File {
             const char *prefix, *ext, *format, *level;
             int nominal_kbps;
@@ -1488,7 +1485,6 @@ namespace lyren::qq {
         static constexpr auto files = std::to_array<File>({{"AI00", "flac", "flac", "master", 0},
                                                            {"RS01", "flac", "flac", "hires", 0},
                                                            {"F000", "flac", "flac", "lossless", 0},
-                                                           {"O800", "ogg", "ogg", "exhigh", 320},
                                                            {"M800", "mp3", "mp3", "exhigh", 320},
                                                            {"O600", "ogg", "ogg", "higher", 192},
                                                            {"M500", "mp3", "mp3", "standard", 128},
@@ -1498,8 +1494,8 @@ namespace lyren::qq {
                        : quality == Quality::hires    ? 1
                        : quality == Quality::lossless ? 2
                        : quality == Quality::exhigh   ? 3
-                       : quality == Quality::higher   ? 5
-                                                      : 6;
+                       : quality == Quality::higher   ? 4
+                                                      : 5;
         const std::string mid_json = glz::write_json(t.mid).value();
         const std::string detail = std::format(R"({{"song_mid":{}}})", mid_json);
         std::optional<QSong> prefetched;
