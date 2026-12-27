@@ -682,6 +682,43 @@ TEST_CASE("a plucked progress string stays continuous when both displacements re
     g.renderer.destroy_target(target);
 }
 
+TEST_CASE("frames that outgrow their primitive buffer leave the ones in flight intact") {
+    gfx::select_driver(GpuChoice::integrated);
+    Graphics g;
+    bool configured = false;
+    wl::Window window(g.display,
+                      {.configure =
+                           [&](std::optional<bool>) {
+                               configured = true;
+                               g.loop.quit();
+                           },
+                       .pointer = [](const wl::PointerEvent &) {},
+                       .key = [](const wl::KeyEvent &) {},
+                       .focus = [](bool) {},
+                       .text_input = [](const wl::TextInputEvent &) {}},
+                      720, 480);
+    const auto timeout = g.loop.after(2s, [&] {
+        g.loop.quit();
+    });
+    g.loop.run();
+    g.loop.cancel(timeout);
+    REQUIRE(configured);
+    const std::vector<gfx::Prim> prims(40'000);
+    // A frame that touches a freed buffer loses the device, and the next call aborts.
+    for (int round = 0; round < 20; ++round) {
+        auto *target = g.renderer.create_target(g.display.display, window.surface());
+        g.renderer.resize(*target, window.buffer_width(), window.buffer_height());
+        for (size_t n = 200; n < prims.size(); n = n * 2 + 1) {
+            for (int slot = 0; slot < 2; ++slot) {
+                g.renderer.draw(*target, std::span(prims).first(n), {}, [&] {
+                    window.prepare_present();
+                });
+            }
+        }
+        g.renderer.destroy_target(target);
+    }
+}
+
 TEST_CASE("wave sub-spans follow the plucked curve exactly and stay bounded when narrow") {
     gfx::select_driver(GpuChoice::integrated);
     Graphics g;

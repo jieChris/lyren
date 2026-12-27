@@ -441,8 +441,12 @@ namespace lyren::gfx {
         }
         if (total > s.capacity) {
             VkDevice dev = ctx_.device;
-            vkDestroyBuffer(dev, s.prims, nullptr);
-            vkFreeMemory(dev, s.prims_mem, nullptr);
+            if (s.prims) {
+                // MoltenVK declares every device-address buffer with each frame, so the frames in flight hold this one too.
+                wait_idle();
+                vkDestroyBuffer(dev, s.prims, nullptr);
+                vkFreeMemory(dev, s.prims_mem, nullptr);
+            }
             s.capacity = std::max<size_t>(256, std::bit_ceil(total));
             std::tie(s.prims, s.prims_mem) =
                 create_buffer(s.capacity * sizeof(Prim), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferMem::device_host_write);

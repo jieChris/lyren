@@ -1078,7 +1078,8 @@ void lymac_app_init(const lymac_app_callbacks *cb) {
     }
     app_cb = *cb;
     [NSApplication sharedApplication];
-    NSApp.activationPolicy = interactive ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
+    // Tests and scripted runs must never become the active app, which would take the keyboard from the user.
+    NSApp.activationPolicy = interactive ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyProhibited;
     app_delegate = [LyrenAppDelegate new];
     NSApp.delegate = app_delegate;
     lymac_app_run = app_run;
