@@ -227,7 +227,7 @@ namespace lyren {
         const bool joined = joins_notch();
         const auto [notch_w, notch_h] = notch;
         constexpr float line_size = 14, pad = 18, side_w = 56;
-        const float max_w = std::max(264.f, area.w - 24.f), open_w = std::min(400.f, max_w);
+        const float max_w = std::max(264.f, area.w - 24.f), open_w = std::min(440.f, max_w);
         const float left = joined ? 16.f : art ? 46.f : 20.f, right = joined ? 16.f : 42.f;
         const bool lyric_text = line || !track;
         const uint8_t lyric_feat = line ? text::lyrics : 0;
@@ -520,8 +520,8 @@ namespace lyren {
             const float py = card.y + head_top + head_h + 14 + lines_h + 16;
             const ui::TextStyle times{.size = 11, .color = white.with_alpha(0.5f), .features = text::tabular_nums};
             const Rect bar = unfold({card.x + pad + 42, py, card.w - 2 * pad - 84, 14});
-            auto button = [&](std::string_view name, Rect end, std::string_view icon, bool primary = false) {
-                return overlay_button(ui, name, unfold(end), icon, primary ? 16.f : 17.f, primary, false, open);
+            auto button = [&](std::string_view name, Rect end, std::string_view icon, bool primary = false, float size = 17) {
+                return overlay_button(ui, name, unfold(end), icon, size, primary, false, open);
             };
             const float cy = py + 14 + 12 + 20;
             {
@@ -544,7 +544,7 @@ namespace lyren {
                 if (button("island-previous", {transport - 64, cy - 16, 32, 32}, "skip-back")) {
                     playback_.skip(-1);
                 }
-                if (button("island-play", {transport - 20, cy - 20, 40, 40}, playback_.playing() ? "pause-fill" : "play-fill", true)) {
+                if (button("island-play", {transport - 20, cy - 20, 40, 40}, playback_.playing() ? "pause-fill" : "play-fill", true, 16)) {
                     playback_.toggle();
                 }
                 if (button("island-next", {transport + 32, cy - 16, 32, 32}, "skip-forward")) {
@@ -573,6 +573,30 @@ namespace lyren {
                         library_.toggle_like(*track);
                     }
                 }
+            }
+            // The timing every song's lyrics share, as in the settings; a click on the value takes it back to none.
+            if (open_w >= 440) {
+                const double offset = env_.config.playback.lyric_offset;
+                auto set_offset = [&](double to) {
+                    shell_.set_setting("playback", "lyric_offset", std::format("{:.1f}", std::clamp(to, -lyric_offset_max, lyric_offset_max)));
+                };
+                const float end = card.right() - pad - 26 - 8;
+                if (button("island-later", {end - 96, cy - 14, 28, 28}, "minus", false, 14)) {
+                    set_offset(offset - 0.2);
+                }
+                if (button("island-sooner", {end - 28, cy - 14, 28, 28}, "plus", false, 14)) {
+                    set_offset(offset + 0.2);
+                }
+                const auto it = ui.interact(ui.id("island-timing"), unfold({end - 68, cy - 14, 40, 28}));
+                if (it.hovered && offset != 0) {
+                    ui.cursor = wl::Cursor::pointer;
+                }
+                if (it.clicked && offset != 0) {
+                    set_offset(0);
+                }
+                const auto value = small_format<8>("{:+.1f}s", offset);
+                const std::string_view shown = offset == 0 ? lyren::tr("Lyrics") : std::string_view(value);
+                detail({end - 48 - p.measure(shown, times) / 2, cy + 4, 40, 0}, shown, times);
             }
             if (button("island-floating", {card.x + pad - 6, cy - 16, 32, 32}, "panel-bottom")) {
                 set_island(false);

@@ -313,6 +313,8 @@ namespace lyren {
     // The desktop island and comment quotes follow the same highlighted line.
     inline constexpr double lyric_lead = 0.2;
     inline constexpr double lyric_release = 0.32;
+    // How far the setting moves every song's lyrics, in seconds either way.
+    inline constexpr double lyric_offset_max = 3;
 
     // Once the last syllable has settled, a timed line no longer needs animation frames.
     inline bool lyric_moving(const LyricLine &line, double now) {
