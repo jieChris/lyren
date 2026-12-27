@@ -221,9 +221,9 @@ namespace lyren {
 
         // Closed it is a pill: the cover in its progress ring, the line being sung and a level meter. While the pointer
         // rests on it, it opens into a card with the track, the whole line, progress and controls.
-        // Joined to the notch, the cover sits beside it and the line below, in one width for every line so that nothing
-        // moves in the menu bar. Without lyrics only the sides show, the meter across from the cover; paused, it all
-        // goes behind the notch.
+        // Joined to the notch, the cover and the meter sit on either side of it and the line below, in one width for
+        // every line so that nothing moves in the menu bar. Without lyrics only the sides show; paused, it all goes
+        // behind the notch.
         const bool joined = joins_notch();
         const auto [notch_w, notch_h] = notch;
         constexpr float line_size = 14, pad = 18, side_w = 56;
@@ -363,6 +363,9 @@ namespace lyren {
                 p.rect({cx - 8.75f + 5.f * static_cast<float>(i), cy - h / 2.f, 2.5f, h}, t.accent.with_alpha(alpha), 1.25f);
             }
         };
+        if (live >= 1.f && playback_.playing() && motion_on) {
+            ui.wake(ui.now + 0.033);
+        }
 
         // The cover travels from the pill into the card's corner, a disc becoming a rounded square.
         if (art) {
@@ -382,9 +385,6 @@ namespace lyren {
                 const float shown = ui.spring(ui.id("island-progress"), done, 260);
                 p.arc(a.inset(-4), 2, 0, tau, white.with_alpha(0.14f));
                 p.arc(a.inset(-4), 2, 0, tau * shown, t.accent);
-                if (playback_.playing()) {
-                    ui.wake(ui.now + 1);
-                }
             }
             const ui::Id art_id = ui.id("island-artwork");
             const auto press = ui.interact(art_id, a.inset(-4));
@@ -488,13 +488,7 @@ namespace lyren {
             }
             ui.pop_clip();
         }
-        if (const float metered = joined ? std::max(ui.anim(ui.id("island-meter"), worded ? 0 : 1, 420), open) : 1; metered > 0) {
-            meter(std::lerp(pill.right() - (joined ? side_w / 2 : 22.f), card.right() - pad - 9, open), std::lerp(pill.y + (joined ? notch_h : pill_h) / 2, head_y + 12, open),
-                  metered);
-            if (live >= 1.f && playback_.playing() && motion_on) {
-                ui.wake(ui.now + 0.033);
-            }
-        }
+        meter(std::lerp(pill.right() - (joined ? side_w / 2 : 22.f), card.right() - pad - 9, open), std::lerp(pill.y + (joined ? notch_h : pill_h) / 2, head_y + 12, open), 1);
 
         if (open_a > 0) {
             Fade fade(p, open_a);
