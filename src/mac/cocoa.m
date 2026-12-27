@@ -175,6 +175,7 @@ struct lymac_view {
     // Panels: logical input rectangle (top-left origin) and whether the panel accepts the keyboard.
     NSRect input;
     bool panel, keyboard;
+    bool passing; // the pointer is just above or below that rectangle, seen but not taken
     NSArray *__strong mouse_monitors;
     // Windows: the size to come back to, held while zoomed or fullscreen.
     NSSize normal;
@@ -806,28 +807,39 @@ static NSScreen *screen_for(uint32_t id) {
     return NSScreen.mainScreen;
 }
 
-// Clicks fall through unless the pointer is over the input rectangle (or a drag started there).
-static void update_passthrough(lymac_view *v) {
+static NSPoint pointer_in(lymac_view *v) {
     const NSPoint p = [NSEvent mouseLocation];
     const NSRect f = v->window.frame;
-    const NSPoint local = NSMakePoint(p.x - f.origin.x, NSMaxY(f) - p.y);
-    const bool inside = NSPointInRect(local, v->input) || (!v->window.ignoresMouseEvents && NSEvent.pressedMouseButtons != 0);
+    return NSMakePoint(p.x - NSMinX(f), NSMaxY(f) - p.y);
+}
+
+// Clicks fall through unless the pointer is over the input rectangle (or a drag started there).
+static void update_passthrough(lymac_view *v) {
+    const bool inside = NSPointInRect(pointer_in(v), v->input) || (!v->window.ignoresMouseEvents && NSEvent.pressedMouseButtons != 0);
     if (v->window.ignoresMouseEvents == inside) {
         v->window.ignoresMouseEvents = !inside;
     }
 }
 
+static void report_pointer(lymac_view *v, int type) {
+    const NSPoint p = pointer_in(v);
+    const lymac_pointer e = {.type = type, .x = (float)p.x, .y = (float)p.y, .time = (uint32_t)(NSProcessInfo.processInfo.systemUptime * 1000)};
+    v->cb.pointer(v->cb.ctx, &e);
+}
+
 static void pointer_moved(lymac_view *v) {
-    const BOOL through = v->window.ignoresMouseEvents;
+    const BOOL was_through = v->window.ignoresMouseEvents;
+    const bool was_passing = v->passing;
     update_passthrough(v);
-    if (v->window.ignoresMouseEvents != through) {
-        // The system reports the pointer to the panel from the next move on, but a pointer may stop where it came in.
-        const NSPoint p = [NSEvent mouseLocation];
-        const lymac_pointer e = {.type = through ? lymac_ptr_enter : lymac_ptr_leave,
-                                 .x = (float)(p.x - NSMinX(v->window.frame)),
-                                 .y = (float)(NSMaxY(v->window.frame) - p.y),
-                                 .time = (uint32_t)(NSProcessInfo.processInfo.systemUptime * 1000)};
-        v->cb.pointer(v->cb.ctx, &e);
+    const BOOL through = v->window.ignoresMouseEvents;
+    v->passing = through && NSPointInRect(pointer_in(v), NSInsetRect(v->input, 0, -32));
+    // The system reports the pointer to the panel from the next move on, but a pointer may stop where it came in.
+    if (through != was_through || (was_passing && !v->passing)) {
+        report_pointer(v, through ? lymac_ptr_leave : lymac_ptr_enter);
+    }
+    // It never reports one that goes to the app below; a motion without an enter leaves the cursor to that app.
+    if (v->passing) {
+        report_pointer(v, lymac_ptr_motion);
     }
 }
 

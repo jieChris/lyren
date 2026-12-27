@@ -110,6 +110,7 @@ void lymac_window_activate(lymac_view *v);
 
 // A transparent panel over a screen. level: 0 below windows, 1 above them, 2 above everything (menus).
 lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t display_id, int cover_panels, int keyboard);
+// Where the panel takes the pointer. It also sees it move within 32 points above and below, where clicks fall through.
 void lymac_panel_set_input(lymac_view *v, int x, int y, int width, int height);
 
 void lymac_view_free(lymac_view *v);

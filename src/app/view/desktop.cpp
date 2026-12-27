@@ -284,12 +284,18 @@ namespace lyren {
         }
         const size_t shown_lines = std::clamp(lines.size(), 1uz, 2uz);
         const float radius = std::lerp(joined ? 14.f : pill_h / 2, 28.f, open);
-        const float lyric_a = joined ? std::max(below, open) : 1;
+        // It also thins out under the pointer, so that what it covers can be seen as well as clicked.
+        const bool passed = ui.pointing({pill.x, pill.y + notch_h, pill.w, pill.h - notch_h});
+        const float solid = joined ? std::max(ui.anim(ui.id("island-solid"), passed ? 0.15f : 1, 160), open) : 1;
+        const float lyric_a = joined ? std::max(below, open) * solid : 1;
         const ui::Color ground = joined ? ui::Color{0, 0, 0, 1} : ink;
         Fade tucked(p, joined ? std::min(1.f, 8 * std::max(sides, open)) : 1);
         if (joined) {
             p.shadow(panel, radius, 22, {0, 0, 0, 0.38f * open});
-            p.rect(panel, ground, {0, 0, radius, radius});
+            if (solid < 1) {
+                p.rect({panel.x, panel.y, panel.w, notch_h}, ground, {0, 0, radius, radius});
+            }
+            p.rect(panel, ground.with_alpha(solid), {0, 0, radius, radius});
             // Its sides curve out into the top of the screen, as the notch's own do.
             constexpr float flare = 8;
             for (const float x : {panel.x - flare, panel.right() + flare}) {
