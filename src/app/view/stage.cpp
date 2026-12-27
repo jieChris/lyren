@@ -199,11 +199,11 @@ namespace lyren {
             menu.push_back({});
             menu.push_back({"clock", std::string(lyren::tr("Lyric timing -0.5s")), [this, &ui] {
                                 playback_.adjust_lyric_offset(-500);
-                                ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_seconds()), "clock");
+                                ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_ms() / 1000.0), "clock");
                             }});
             menu.push_back({"clock", std::string(lyren::tr("Lyric timing +0.5s")), [this, &ui] {
                                 playback_.adjust_lyric_offset(500);
-                                ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_seconds()), "clock");
+                                ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_ms() / 1000.0), "clock");
                             }});
             if (playback_.lyric_offset_ms() != 0) {
                 menu.push_back({"rotate-ccw", std::string(lyren::tr("Reset lyric timing")), [this, &ui] {
@@ -1474,11 +1474,11 @@ namespace lyren {
                     items.push_back({});
                     add("clock", "Lyric timing -0.5s", [this, &ui] {
                         playback_.adjust_lyric_offset(-500);
-                        ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_seconds()), "clock");
+                        ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_ms() / 1000.0), "clock");
                     });
                     add("clock", "Lyric timing +0.5s", [this, &ui] {
                         playback_.adjust_lyric_offset(500);
-                        ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_seconds()), "clock");
+                        ui.replace_toast("lyric-offset", lyren::trf("Lyric timing {:+.1f}s", playback_.lyric_offset_ms() / 1000.0), "clock");
                     });
                     if (playback_.lyric_offset_ms() != 0) {
                         add("rotate-ccw", "Reset lyric timing", [this, &ui] {

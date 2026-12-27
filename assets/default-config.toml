@@ -35,6 +35,8 @@ cache_size = 512
 auto_fallback = false
 # Fetch lyrics from another platform when missing or lacking word-by-word timing.
 lyric_fallback = true
+# Seconds the lyrics run ahead of the sound in every song, for singing along; negative shows them later.
+lyric_offset = 0.0
 # Preferred PipeWire audio output node.name; empty follows the system default.
 output_device = ""
 # Claim the PipeWire output sink exclusively while playing (also enables sample rate matching; released on pause).

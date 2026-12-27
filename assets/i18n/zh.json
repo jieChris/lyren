@@ -915,6 +915,8 @@
   "Anyone can view this playlist": "所有人均可查看该歌单",
   "Jump to chorus": "跳至副歌",
   "No chorus marker for this song": "当前歌曲无副歌标记",
+  "Lyric timing": "歌词快慢",
+  "Raise it to see each line sooner and sing along; applies to every song": "调大则歌词提前出现, 方便跟唱; 对所有歌曲生效",
   "Lyric timing -0.5s": "歌词时间 -0.5s",
   "Lyric timing +0.5s": "歌词时间 +0.5s",
   "Lyric timing {:+.1f}s": "歌词时间 {:+.1f}s",

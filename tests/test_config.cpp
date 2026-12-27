@@ -21,6 +21,7 @@ TEST_CASE("embedded default config parses to the built-in defaults") {
     CHECK(c->render.max_fps == d.render.max_fps);
     CHECK(c->playback.quality == d.playback.quality);
     CHECK(c->playback.lyric_fallback == d.playback.lyric_fallback);
+    CHECK(c->playback.lyric_offset == doctest::Approx(d.playback.lyric_offset));
     CHECK(c->playback.output_device == d.playback.output_device);
     CHECK(c->playback.exclusive == d.playback.exclusive);
     CHECK(c->playback.rate_passthrough == d.playback.rate_passthrough);

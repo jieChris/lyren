@@ -2646,6 +2646,10 @@ TEST_CASE("Store v2 lyric preferences persist per-track timing offsets and custo
     const LyricLine *at_86 = playback.line_at(s1, 8.6);
     REQUIRE(at_86 != nullptr);
     CHECK(at_86->text == "QQ Chorus");
+    // The offset every song shares adds to it: 7.6 s reaches the same line.
+    CHECK(playback.line_at(s1, 7.6)->text != "QQ Chorus");
+    rig.config.playback.lyric_offset = 1.0;
+    CHECK(playback.line_at(s1, 7.6)->text == "QQ Chorus");
     CHECK(playback.stream_spec().bit_depth == 16);
     CHECK(playback.seek_chorus());
 

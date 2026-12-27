@@ -1286,7 +1286,7 @@ namespace lyren {
             .island = shell_.desktop.is_island(),
             .aux = shell_.stage.aux(),
             .loading = shell_.playback.lyrics_loading(),
-            .offset_ms = shell_.playback.lyric_offset_ms(),
+            .offset_ms = static_cast<int32_t>(std::lround(shell_.playback.lyric_offset_seconds() * 1000)),
             .track_at = shell_.playback.changed_at(),
             .lyrics_serial = shell_.playback.lyrics_serial(),
             .style =

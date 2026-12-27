@@ -1411,7 +1411,15 @@ namespace lyren {
         // Room for the island opened, or for two lines of floating lyrics, so that pointing at the island or changing the
         // number of lines moves nothing below. Only large text and translations need more.
         constexpr float pad = 20, island_h = 274, floating_h = 184;
-        const Rect stage = rows.row(std::round(std::lerp(std::max(floating_h, lyrics_h_ + 2 * pad), island_h, island_k)) + 2 * pad, false, true).inset(pad);
+        const Rect stage = rows.row(std::round(std::lerp(std::max(floating_h, lyrics_h_ + 2 * pad), island_h, island_k)) + 2 * pad, false, false).inset(pad);
+        // Below the preview, which shows what it does; the now-playing page follows it too.
+        rows.slider(
+            "lyric-offset", lyren::tr("Lyric timing"), lyren::tr("Raise it to see each line sooner and sing along; applies to every song"), env_.config.playback.lyric_offset, -3,
+            3, 0.1,
+            [](double v) {
+                return v == 0 ? small_format<8>("0s") : small_format<8>("{:+.1f}s", v);
+            },
+            "playback", "lyric_offset", false, true);
         if (GnomeExtension *ext = shell_.gnome_extension; ext && ext->available()) {
             using S = GnomeExtension::Status;
             const S st = ext->status();

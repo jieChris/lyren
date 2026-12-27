@@ -274,8 +274,9 @@ namespace lyren {
         int lyric_offset_ms() const {
             return lyric_offset_ms_;
         }
+        // The song's own offset and the one every song shares.
         double lyric_offset_seconds() const {
-            return lyric_offset_ms_ / 1000.0;
+            return lyric_offset_ms_ / 1000.0 + env_.config.playback.lyric_offset;
         }
         const std::string &lyric_candidate_source() const {
             return lyric_cand_source_;
