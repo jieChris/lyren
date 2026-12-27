@@ -284,9 +284,12 @@ namespace lyren {
         }
         const size_t shown_lines = std::clamp(lines.size(), 1uz, 2uz);
         const float radius = std::lerp(joined ? 14.f : pill_h / 2, 28.f, open);
-        // It also thins out under the pointer, so that what it covers can be seen as well as clicked.
-        const bool passed = ui.pointing({pill.x, pill.y + notch_h, pill.w, pill.h - notch_h});
-        const float solid = joined ? std::max(ui.anim(ui.id("island-solid"), passed ? 0.15f : 1, 160), open) : 1;
+        // It also thins out under the pointer, so that what it covers can be seen as well as clicked. It stays so until the
+        // pointer is well clear of it: a hand resting at its edge is never quite still.
+        const ui::Id solid_id = ui.id("island-solid");
+        const float clear = ui.spring_value(solid_id, 1) < 0.9f ? 16 : 0;
+        const bool passed = ui.pointing(Rect{pill.x, pill.y + notch_h, pill.w, pill.h - notch_h}.inset(-clear));
+        const float solid = joined ? std::max(ui.spring(solid_id, passed ? 0.15f : 1, passed ? 200 : 450), open) : 1;
         const float lyric_a = joined ? std::max(below, open) * solid : 1;
         const ui::Color ground = joined ? ui::Color{0, 0, 0, 1} : ink;
         Fade tucked(p, joined ? std::min(1.f, 8 * std::max(sides, open)) : 1);
