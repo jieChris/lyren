@@ -37,6 +37,9 @@ void lymac_status_start(const uint8_t *rgba, int width, int height, void (*cb)(v
 void lymac_status_tooltip(const char *text);
 void lymac_status_stop(void);
 
+// Whether another process of this app is running.
+int lymac_other_instance(void);
+
 #ifdef __cplusplus
 }
 #endif

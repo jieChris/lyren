@@ -40,8 +40,12 @@ namespace lyren {
         };
         player_.on_seeked = [this](double at) {
             last_pos_ = at;
+            const double song_at = timeline().to_song(at);
             if (mpris_) {
-                mpris_->seeked(timeline().to_song(at));
+                mpris_->seeked(song_at);
+            }
+            if (on_seeked) {
+                on_seeked(song_at);
             }
         };
         player_.on_gapless_advance = [this] {
@@ -191,7 +195,7 @@ namespace lyren {
         to.current = current_;
         to.recent = recent_;
         const auto state = player_.state();
-        to.position = state == State::playing || state == State::paused ? player_.position() : resume_at_ > 0 ? resume_at_ : last_pos_;
+        to.position = !fetching_ && (state == State::playing || state == State::paused) ? player_.position() : resume_at_ > 0 ? resume_at_ : last_pos_;
     }
 
     void Playback::config_changed(const Config::Playback *previous) {
@@ -211,8 +215,26 @@ namespace lyren {
         if (previous && pb.normalize != previous->normalize) {
             apply_gain();
         }
-        if (previous && (pb.speed != previous->speed || pb.crossfade != previous->crossfade || pb.normalize != previous->normalize || pb.quality != previous->quality ||
-                         pb.trial != previous->trial)) {
+        const bool quality_changed = previous && pb.quality != previous->quality;
+        if (quality_changed) {
+            if (prefetch_.quality != pb.quality) {
+                invalidate_gapless();
+                prefetch_ = {};
+            }
+            const Track *cur = current();
+            if (cur && cur->source != Source::local && active_index() >= 0) {
+                const bool was_playing = want_play_;
+                const double file_pos = position();
+                const double song_pos = pending_song_seek_ ? *pending_song_seek_ : (timeline().duration() > 0 ? timeline().to_song(file_pos) : clip_start_ + file_pos);
+                start(song_pos, was_playing, skip_direction_, true);
+                return;
+            }
+            if (!cur || cur->source != Source::local) {
+                stream_spec_ = {};
+            }
+        }
+        if (previous &&
+            (pb.speed != previous->speed || pb.crossfade != previous->crossfade || pb.normalize != previous->normalize || quality_changed || pb.trial != previous->trial)) {
             invalidate_gapless();
             schedule_prefetch();
             publish();
@@ -530,8 +552,8 @@ namespace lyren {
         ++queue_version_;
         if (start_queue) {
             set_current(0);
-            halt();
             drop_lyrics();
+            halt();
             start_lyrics(*current());
         } else {
             if (next && mode_ == Mode::shuffle) {
@@ -621,7 +643,7 @@ namespace lyren {
 
     Playback::Snapshot Playback::queue_state() const {
         const auto state = player_.state();
-        const double pos = state == State::playing || state == State::paused ? player_.position() : resume_at_ > 0 ? resume_at_ : last_pos_;
+        const double pos = !fetching_ && (state == State::playing || state == State::paused) ? player_.position() : resume_at_ > 0 ? resume_at_ : last_pos_;
         return {.current = current_, .position = pos, .playing = playing(), .radio = radio_, .radio_source = radio_source_, .play_gen = play_gen_};
     }
 
@@ -664,11 +686,12 @@ namespace lyren {
         } else if (current() && snap.playing) {
             start(snap.position, true);
         } else {
-            halt();
             drop_lyrics();
+            halt(current() ? snap.position : 0);
             if (current()) {
-                resume_at_ = last_pos_ = snap.position;
                 start_lyrics(*current());
+            } else if (on_lyrics) {
+                on_lyrics();
             }
             touch();
         }
@@ -703,10 +726,12 @@ namespace lyren {
             if (current() && snap.playing) {
                 start();
             } else {
-                halt();
                 drop_lyrics();
+                halt();
                 if (current()) {
                     start_lyrics(*current());
+                } else if (on_lyrics) {
+                    on_lyrics();
                 }
             }
         } else {
@@ -729,8 +754,11 @@ namespace lyren {
         ++queue_version_;
         radio_ = false;
         reset_shuffle();
-        halt();
         drop_lyrics();
+        halt();
+        if (on_lyrics) {
+            on_lyrics();
+        }
         touch();
         return snap;
     }
@@ -773,14 +801,15 @@ namespace lyren {
         }
     }
 
-    void Playback::halt() {
+    void Playback::halt(double resume_at) {
         ++play_gen_;
         stream_task_ = {};
         invalidate_gapless();
         env_.loop.cancel(std::exchange(prefetch_timer_, 0));
         want_play_ = fetching_ = false;
         pending_song_seek_.reset();
-        resume_at_ = last_pos_ = 0;
+        pending_trial_start_.reset();
+        resume_at_ = last_pos_ = resume_at;
         trial_ = false, clip_start_ = 0, highlight_from_ = highlight_to_ = 0;
         stream_spec_ = {};
         fallback_source_.reset();
@@ -800,8 +829,8 @@ namespace lyren {
     }
 
     void Playback::stop_player() {
-        player_.stop();
         levels_.reset();
+        player_.stop();
         report_listen(false);
     }
 
@@ -856,8 +885,12 @@ namespace lyren {
         const auto state = player_.state();
         if (state == State::idle || state == State::failed) {
             resume_at_ = last_pos_ = at;
+            const double song_at = timeline().to_song(at);
             if (mpris_) {
-                mpris_->seeked(timeline().to_song(at));
+                mpris_->seeked(song_at);
+            }
+            if (on_seeked) {
+                on_seeked(song_at);
             }
         } else {
             player_.seek(at);
@@ -902,13 +935,16 @@ namespace lyren {
     }
 
     double Playback::position() {
+        if (fetching_) {
+            return last_pos_;
+        }
         const auto state = player_.state();
         if (state == State::playing || state == State::paused) {
             // Remembered for when the stream fails and has to be picked up again from here.
             last_pos_ = player_.position();
             return last_pos_;
         }
-        return state == State::idle && !fetching_ ? resume_at_ : last_pos_;
+        return state == State::idle ? resume_at_ : last_pos_;
     }
 
     const LyricLine *Playback::line_at(const Track &track, double song_seconds) const {
@@ -930,6 +966,9 @@ namespace lyren {
         }
         env_.notify_keyed("lyric-offset", lyric_offset_ms_ == 0 ? std::string(lyren::tr("Lyric timing reset")) : lyren::trf("Lyric timing {:+.1f}s", lyric_offset_ms_ / 1000.0),
                           "clock");
+        if (on_lyrics) {
+            on_lyrics();
+        }
         env_.redraw();
     }
 
@@ -943,6 +982,9 @@ namespace lyren {
             env_.store->set_lyric_offset(*cur, 0);
         }
         env_.notify_keyed("lyric-offset", std::string(lyren::tr("Lyric timing reset")), "clock");
+        if (on_lyrics) {
+            on_lyrics();
+        }
         env_.redraw();
     }
 
@@ -967,6 +1009,9 @@ namespace lyren {
                 lyrics_loading_ = false;
                 lyrics_since_ = env_.now();
                 ++lyrics_serial_;
+                if (on_lyrics) {
+                    on_lyrics();
+                }
                 env_.redraw();
             } else {
                 start_lyrics(*cur);
@@ -987,6 +1032,9 @@ namespace lyren {
         lyrics_loading_ = false;
         lyrics_since_ = env_.now();
         ++lyrics_serial_;
+        if (on_lyrics) {
+            on_lyrics();
+        }
         env_.redraw();
     }
 
@@ -1047,7 +1095,7 @@ namespace lyren {
             s.can_play = true;
             s.can_next = queue_.size() > 1 || radio_;
             s.can_prev = queue_.size() > 1;
-            s.can_seek = (state == State::playing || state == State::paused) && s.length > 0;
+            s.can_seek = !fetching_ && (state == State::playing || state == State::paused) && s.length > 0;
         }
         mpris_->update(s);
     }
@@ -1202,22 +1250,29 @@ namespace lyren {
         lyrics_task_.await_suspend({}).resume();
     }
 
-    void Playback::start(double at, bool play, int direction, Quality limit) {
+    void Playback::start(double at, bool play, int direction, bool song_position, Quality limit) {
         if (!current()) {
             return;
         }
         ++play_gen_;
+        stream_task_ = {};
         skip_direction_ = direction;
         retried_ = counted_ = false;
         quality_ = std::min(env_.config.playback.quality, limit);
         want_play_ = play;
         fetching_ = true;
+        if (song_position) {
+            pending_song_seek_ = at;
+            pending_trial_start_ = trial_ ? std::optional{clip_start_} : pending_trial_start_;
+        } else {
+            pending_song_seek_.reset();
+            pending_trial_start_.reset();
+        }
         // The old stream's window no longer applies until the new one arrives.
         trial_ = false, clip_start_ = 0, highlight_from_ = highlight_to_ = 0;
         stream_spec_ = {};
         fallback_source_.reset();
         last_pos_ = at;
-        pending_song_seek_.reset();
         resume_at_ = 0;
         if (!same_track_key(prefetch_.key, *current())) {
             invalidate_gapless();
@@ -1225,10 +1280,14 @@ namespace lyren {
         } else if (prefetch_.gapless_queued) {
             invalidate_gapless();
         }
-        if (!same_track_key(lyrics_id_, *current())) {
+        const bool dropped_lyrics = !same_track_key(lyrics_id_, *current());
+        if (dropped_lyrics) {
             drop_lyrics();
         }
         stop_player();
+        if (dropped_lyrics && on_lyrics) {
+            on_lyrics();
+        }
         stream_task_ = load_track(*current());
         stream_task_.await_suspend({}).resume();
         touch();
@@ -1300,8 +1359,17 @@ namespace lyren {
         stream_spec_ = {.level = std::move(s.level), .format = std::move(s.format), .bitrate = s.bitrate, .sample_rate = s.sample_rate, .bit_depth = s.bit_depth};
         highlight_from_ = s.highlight_from, highlight_to_ = s.highlight_to;
         track_gain_ = s.gain, track_peak_ = s.peak;
-        const double at = pending_song_seek_ ? timeline().to_file(*pending_song_seek_) : last_pos_;
+        double at = last_pos_;
+        if (pending_song_seek_) {
+            const double target = *pending_song_seek_;
+            if (s.trial && (!pending_trial_start_ || *pending_trial_start_ != s.trial_start)) {
+                at = 0;
+            } else {
+                at = timeline().duration() > 0 ? timeline().to_file(target) : std::max(0.0, target - clip_start_);
+            }
+        }
         pending_song_seek_.reset();
+        pending_trial_start_.reset();
         last_pos_ = at;
         apply_gain();
         listen_started_ = local_listen_started_ = player_.played_seconds();
@@ -1350,6 +1418,7 @@ namespace lyren {
         skip_direction_ = 1;
         last_pos_ = resume_at_ = 0;
         pending_song_seek_.reset();
+        pending_trial_start_.reset();
         quality_ = prefetch_.quality;
         Stream s = std::move(prefetch_.stream);
         prefetch_ = {};
@@ -1477,6 +1546,9 @@ namespace lyren {
             lyric_cand_source_ = std::move(pref.cand_source_id);
             lyric_cand_track_ = std::move(pref.cand_track_id);
         }
+        if (on_lyrics) {
+            on_lyrics();
+        }
         auto publish = [this](std::vector<LyricLine> lines, bool reset_since = true) {
             has_translation_ = lyren::has_translation(lines);
             has_romanization_ = lyren::has_romanization(lines);
@@ -1486,6 +1558,9 @@ namespace lyren {
                 lyrics_since_ = env_.now();
             }
             ++lyrics_serial_;
+            if (on_lyrics) {
+                on_lyrics();
+            }
             env_.redraw();
         };
         if (!lyric_cand_source_.empty() && !lyric_cand_track_.empty()) {
@@ -1578,7 +1653,8 @@ namespace lyren {
     void Playback::on_player() {
         const auto s = player_.state();
         const uint64_t event_id = ++player_event_;
-        if (s != std::exchange(last_state_, s)) {
+        const auto prev_state = std::exchange(last_state_, s);
+        if (s != prev_state) {
             if (s == State::playing && !counted_ && current()) {
                 counted_ = true;
                 if (failures_ > 1) {
@@ -1627,13 +1703,19 @@ namespace lyren {
                 }
             }
             if (s == State::failed) {
-                const long status = player_.failed_status();
+                if (prev_state == State::playing || prev_state == State::paused) {
+                    last_pos_ = player_.position();
+                }
+                const long status = player_.spool() ? player_.spool()->status() : 0;
                 const bool expired = status == 403 && !retried_;
                 // Stream URLs expire, and services list files they do not have: carry on from here with a new URL or
                 // the next quality down, and move past the song once none is left.
                 if (expired || (status >= 400 && quality_ > Quality::standard)) {
-                    start(last_pos_, want_play_, skip_direction_, expired ? quality_ : static_cast<Quality>(std::to_underlying(quality_) - 1));
-                    retried_ = true;
+                    const uint64_t retry_gen = play_gen_ + 1;
+                    start(last_pos_, want_play_, skip_direction_, false, expired ? quality_ : static_cast<Quality>(std::to_underlying(quality_) - 1));
+                    if (play_gen_ == retry_gen) {
+                        retried_ = true;
+                    }
                 } else if (status >= 400) {
                     skip_unplayable(player_.error());
                 } else {
@@ -1645,7 +1727,7 @@ namespace lyren {
         if (event_id != player_event_) {
             return;
         }
-        if (s == State::playing || s == State::paused) {
+        if (!fetching_ && (s == State::playing || s == State::paused)) {
             last_pos_ = player_.position();
         }
         if (silent_ && player_.volume() > 0) {

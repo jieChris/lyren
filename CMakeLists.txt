@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.0)
-project(lyren VERSION 0.1.11 LANGUAGES C CXX) # x-release-please-version
+project(lyren VERSION 0.1.13 LANGUAGES C CXX) # x-release-please-version
 if(APPLE)
     execute_process(COMMAND brew --prefix OUTPUT_VARIABLE HOMEBREW_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
     # Cocoa, Metal and CoreAudio glue is Objective-C behind a C interface, built by Apple Clang
@@ -53,7 +53,7 @@ if(APPLE)
         src/mac/layer.cpp
         src/mac/shortcuts.cpp
         src/mac/cocoa.m)
-    set(LYREN_MODEL_PLATFORM src/mac/bus.cpp src/mac/mpris.cpp src/mac/tray.cpp src/mac/system.m)
+    set(LYREN_MODEL_PLATFORM src/mac/bus.cpp src/mac/mpris.cpp src/mac/tray.cpp src/mac/gnome.cpp src/mac/system.m)
 else()
     set(LYREN_BASE_PLATFORM src/sys/creds.cpp src/audio/output.cpp)
     set(LYREN_UI_PLATFORM
@@ -63,7 +63,14 @@ else()
         src/wl/surface.cpp
         src/wl/window.cpp
         src/wl/layer.cpp)
-    set(LYREN_MODEL_PLATFORM src/sys/bus.cpp src/sys/mpris.cpp src/sys/tray.cpp src/sys/portal_shortcuts.cpp)
+    set(LYREN_MODEL_PLATFORM
+        ${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp
+        src/sys/bus.cpp
+        src/sys/mpris.cpp
+        src/sys/lyrics_bus.cpp
+        src/sys/gnome_extension.cpp
+        src/sys/tray.cpp
+        src/sys/portal_shortcuts.cpp)
 endif()
 
 # Icons: every SVG under assets/icons is embedded and looked up by file name.
@@ -90,6 +97,43 @@ const IconSource icon_sources[] = {
 ${icon_entries}};
 const std::size_t icon_source_count = std::size(icon_sources);
 }
+"
+    @ONLY)
+
+# GNOME Shell extension: embed files under contrib/gnome-shell so Lyren can install/update it from Settings.
+file(
+    GLOB GNOME_EXT_FILES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/lyren-lyrics@huxint.github.io/*.js
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/lyren-lyrics@huxint.github.io/*.json
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/lyren-lyrics@huxint.github.io/*.css)
+list(SORT GNOME_EXT_FILES)
+set(gnome_ext_arrays "")
+set(gnome_ext_entries "")
+foreach(f ${GNOME_EXT_FILES})
+    get_filename_component(name ${f} NAME)
+    string(MAKE_C_IDENTIFIER ${name} id)
+    string(APPEND gnome_ext_arrays "static const unsigned char ext_${id}[] = {\n#embed \"lyren-lyrics@huxint.github.io/${name}\"\n};\n")
+    string(APPEND gnome_ext_entries "    {\"${name}\", {reinterpret_cast<const char *>(ext_${id}), sizeof(ext_${id})}},\n")
+endforeach()
+file(
+    CONFIGURE
+    OUTPUT
+    ${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp
+    CONTENT
+    "// Generated from contrib/gnome-shell by CMakeLists.txt.
+#include \"sys/gnome_extension.hpp\"
+
+namespace lyren {
+namespace {
+${gnome_ext_arrays}
+const EmbeddedExtensionFile embedded_files[] = {
+${gnome_ext_entries}};
+} // namespace
+
+std::span<const EmbeddedExtensionFile> gnome_extension_files() {
+    return embedded_files;
+}
+} // namespace lyren
 "
     @ONLY)
 
@@ -222,6 +266,7 @@ add_library(
     src/app/model/browser.cpp
     src/app/model/accounts.cpp
     src/app/model/updates.cpp)
+set_source_files_properties(${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp PROPERTIES COMPILE_OPTIONS "--embed-dir=${CMAKE_SOURCE_DIR}/contrib/gnome-shell")
 set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "LYREN_VERSION=\"${PROJECT_VERSION}\"")
 if(APPLE)
     target_compile_options(lyren_model PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)

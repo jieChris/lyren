@@ -34,6 +34,7 @@ namespace lyren {
         constexpr std::array<int, 6> frame_rates{0, 30, 60, 90, 120, 144};
         constexpr std::array<int, 5> crossfade_seconds{0, 2, 4, 6, 8};
         constexpr std::array<double, 6> playback_speeds{0.5, 0.75, 1.0, 1.25, 1.5, 2.0};
+        constexpr std::array<double, 6> scroll_speeds{0.5, 0.75, 1.0, 1.5, 2.0, 3.0};
 
         struct Category {
             std::string_view icon, title;
@@ -44,18 +45,6 @@ namespace lyren {
             {"captions", "Lyrics"},
             {"music", "Services"},
             {"settings", "General"},
-        }};
-
-        struct QualitySpec {
-            std::string_view name, badge, detail;
-        };
-        constexpr std::array<QualitySpec, 6> quality_specs{{
-            {"Standard", "128 kbps", "Compact stream for everyday listening"},
-            {"High", "192 kbps", "Balanced clarity with modest bandwidth"},
-            {"Very high", "320 kbps", "Crisp high-bitrate stereo detail"},
-            {"Lossless", "FLAC 16-bit", "CD-quality lossless audio when available"},
-            {"Hi-Res", "FLAC 24-bit", "Studio master depth and extended harmonics"},
-            {"Master", "FLAC 24-bit / 192 kHz", "Original studio master or AI-restored master stream"},
         }};
 
         bool same_color(std::string_view a, std::string_view b) {
@@ -210,7 +199,7 @@ namespace lyren {
         }
 
         std::optional<Rect> picker(std::string_view id, std::string_view title, std::string_view hint, std::string_view value, bool first, bool last, float max_cw = 200.f,
-                                   uint8_t value_features = text::medium) {
+                                   uint8_t value_features = text::medium, float alpha = 1.f, bool enabled = true) {
             auto &p = ui.painter();
             const auto &t = ui.theme();
             const float cw = std::min(max_cw, w * 0.42f);
@@ -218,6 +207,8 @@ namespace lyren {
             if (!visible(rr)) {
                 return std::nullopt;
             }
+            Fade dim(p, alpha);
+            ui::Enabled live(ui, enabled, 1);
             caption(rr, title, hint, cw);
             const Rect pill{rr.right() - 20 - cw, rr.y + (rr.h - control::medium) / 2, cw, control::medium};
             const ui::Id pid = ui.id(id);
@@ -326,7 +317,7 @@ namespace lyren {
                 font_scan_thread_.join();
                 system_fonts_ = std::move(scanned_fonts_);
             } else {
-                system_fonts_ = text::list_system_fonts();
+                system_fonts_ = std::make_shared<const std::vector<text::FontInfo>>(text::list_system_fonts());
             }
         }
         auto matches_tag = [](const text::FontInfo &f, std::string_view tag) {
@@ -353,7 +344,7 @@ namespace lyren {
         };
         const float init_w = ui.width >= 720 ? std::min(680.f, ui.width - 40) : std::min(460.f, ui.width - 40);
         const float init_h = std::min(536.f, ui.height - 64);
-        ui.open_modal(init_w, init_h, [this, &spec, matches_tag, st = State{.draft = initial, .filter = init_filter}](ui::Ui &u, Rect r) mutable {
+        ui.open_modal(init_w, init_h, [this, &spec, matches_tag, fonts = system_fonts_, st = State{.draft = initial, .filter = init_filter}](ui::Ui &u, Rect r) mutable {
             auto &p = u.painter();
             const auto &t = u.theme();
             const std::string &current = env_.config.theme.fonts.*(spec.member);
@@ -447,7 +438,7 @@ namespace lyren {
                     st.matches.push_back(nullptr); // use the default family
                 }
                 const auto match = matches_query(q);
-                for (const auto &f : *system_fonts_) {
+                for (const auto &f : *fonts) {
                     if (match(f.family) && matches_tag(f, tag)) {
                         st.matches.push_back(&f);
                     }
@@ -622,7 +613,7 @@ namespace lyren {
             // Resolve which font to showcase in the live specimen card: keyboard > hovered > staged draft.
             const text::FontInfo *draft_info = nullptr;
             if (!st.draft.empty()) {
-                if (auto it = std::ranges::find(*system_fonts_, st.draft, &text::FontInfo::family); it != system_fonts_->end()) {
+                if (auto it = std::ranges::find(*fonts, st.draft, &text::FontInfo::family); it != fonts->end()) {
                     draft_info = &*it;
                 }
             }
@@ -984,7 +975,7 @@ namespace lyren {
             } else if (!font_scan_started_) {
                 font_scan_started_ = true;
                 font_scan_thread_ = std::jthread([this] {
-                    scanned_fonts_ = text::list_system_fonts();
+                    scanned_fonts_ = std::make_shared<const std::vector<text::FontInfo>>(text::list_system_fonts());
                     font_scan_ready_.store(true, std::memory_order_release);
                 });
             }
@@ -1162,21 +1153,9 @@ namespace lyren {
     }
 
     void SettingsPage::playback_tab(ui::Ui &ui, Rows &rows) {
-        // Playback: audio quality summary + selector, output & timing controls, equalizer, and listening behavior.
-        const std::array<std::string_view, 6> names{lyren::tr("Standard"), lyren::tr("High"), lyren::tr("Very high"), lyren::tr("Lossless"), "Hi-Res", lyren::tr("Master")};
-        const std::array<std::string_view, 6> values{"standard", "higher", "exhigh", "lossless", "hires", "master"};
-        int quality = static_cast<int>(env_.config.playback.quality);
+        // Playback: output & timing controls, equalizer, and listening behavior.
         const bool skip_now = env_.config.playback.trial == TrialMode::skip;
         const bool norm_now = env_.config.playback.normalize;
-
-        const Rect head_row = rows.row(72, true, false);
-        if (head_row.bottom() >= ui.clip().y && head_row.y <= ui.clip().bottom()) {
-            quality_header(ui, head_row.inset(20, 14), quality);
-        }
-
-        if (rows.segmented("quality", lyren::tr("Audio quality"), {}, names, quality, false, true)) {
-            shell_.set_setting("playback", "quality", std::format("\"{}\"", values[static_cast<size_t>(quality)]));
-        }
 
         // Output device, sample-rate passthrough, crossfade, and playback speed.
         {
@@ -1279,31 +1258,27 @@ namespace lyren {
         const auto *matched = audio::match_eq_preset(active_eq.bands);
         const std::string_view preset_label = matched ? lyren::tr(matched->name) : lyren::tr("Custom");
 
-        {
-            Fade dim(p, body_a);
-            ui::Enabled live(ui, eq_cfg.enabled, 1);
-            if (auto pill = rows.picker("eq-preset", lyren::tr("Preset"), {}, preset_label, false, false, 180.f)) {
-                std::vector<ui::MenuItem> menu;
-                for (const auto &preset : audio::eq_presets()) {
-                    const bool on = matched && matched->id == preset.id;
-                    menu.push_back({.label = std::string(lyren::tr(preset.name)),
-                                    .action =
-                                        [this, id = preset.id, bands = preset.bands] {
-                                            eq_draft_.reset();
-                                            eq_drag_band_ = -1;
-                                            eq_reset_band_ = -1;
-                                            const std::string qid = toml_quote(id);
-                                            const std::string arr = std::format("{::.1f}", bands);
-                                            std::inplace_vector<SettingChange, 3> changes{{"playback.eq", "preset", qid}, {"playback.eq", "bands", arr}};
-                                            if (id == "flat") {
-                                                changes.push_back({"playback.eq", "preamp", "0.0"});
-                                            }
-                                            shell_.set_settings(changes);
-                                        },
-                                    .checked = on});
-                }
-                ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
+        if (auto pill = rows.picker("eq-preset", lyren::tr("Preset"), {}, preset_label, false, false, 180.f, text::medium, body_a, eq_cfg.enabled)) {
+            std::vector<ui::MenuItem> menu;
+            for (const auto &preset : audio::eq_presets()) {
+                const bool on = matched && matched->id == preset.id;
+                menu.push_back({.label = std::string(lyren::tr(preset.name)),
+                                .action =
+                                    [this, id = preset.id, bands = preset.bands] {
+                                        eq_draft_.reset();
+                                        eq_drag_band_ = -1;
+                                        eq_reset_band_ = -1;
+                                        const std::string qid = toml_quote(id);
+                                        const std::string arr = std::format("{::.1f}", bands);
+                                        std::inplace_vector<SettingChange, 3> changes{{"playback.eq", "preset", qid}, {"playback.eq", "bands", arr}};
+                                        if (id == "flat") {
+                                            changes.push_back({"playback.eq", "preamp", "0.0"});
+                                        }
+                                        shell_.set_settings(changes);
+                                    },
+                                .checked = on});
             }
+            ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
         }
 
         // 10-band vertical fader bank.
@@ -1422,19 +1397,72 @@ namespace lyren {
         auto &p = ui.painter();
         auto &desktop = shell_.desktop;
 
-        // The lyrics as they show on the desktop, then the choice of style. The stage is as tall as the island opened, so
-        // pointing at the island moves nothing under it. Turning lyrics on belongs to the player bar and its shortcut.
-        constexpr float edge = 12, island_open_h = 250;
-        const Rect stage = rows.row(island_open_h + 2 * edge + lyrics_extra_h_, true, false);
+        // The choice of style, then the lyrics as they show on the desktop. Turning them on belongs to the player bar and
+        // its shortcut.
         {
             const std::array styles{lyren::tr("Floating lyrics"), lyren::tr("Dynamic Island")};
             int style = desktop.is_island() ? 1 : 0;
-            if (rows.segmented("lyric-style", lyren::tr("Display style"), {}, styles, style, false, true)) {
+            if (rows.segmented("lyric-style", lyren::tr("Display style"), {}, styles, style, true, false)) {
                 desktop.set_island(style == 1);
             }
         }
         const bool island = desktop.is_island();
         const float island_k = ui.anim(ui.id("lyric-style-k"), island ? 1.f : 0.f, pace::arrive, ui::ease::emphasized);
+        // Room for the island opened, or for two lines of floating lyrics, so that pointing at the island or changing the
+        // number of lines moves nothing below. Only large text and translations need more.
+        constexpr float pad = 20, island_h = 274, floating_h = 184;
+        const Rect stage = rows.row(std::round(std::lerp(std::max(floating_h, lyrics_h_ + 2 * pad), island_h, island_k)) + 2 * pad, false, true).inset(pad);
+        if (GnomeExtension *ext = shell_.gnome_extension; ext && ext->available()) {
+            using S = GnomeExtension::Status;
+            const S st = ext->status();
+            const bool in_user_dir = ext->installed_in_user_dir();
+            const bool show_update = st == S::enabled && ext->outdated() && in_user_dir;
+            const std::string_view hint = st == S::not_installed ? lyren::tr("Install to show desktop lyrics on GNOME")
+                                          : st == S::relogin     ? lyren::tr("Installed, log out and back in to activate")
+                                          : st == S::enabled     ? lyren::tr(show_update ? "Update available, takes effect after re-login" : "Active for desktop lyrics")
+                                          : st == S::disabled    ? lyren::tr("Installed, currently disabled")
+                                                                 : lyren::tr("Failed to load in GNOME Shell");
+            const Rect rr = rows.row(68, true, true);
+            if (rows.visible(rr)) {
+                const auto title = lyren::tr("GNOME Shell extension");
+                if (ext->busy()) {
+                    rows.caption(rr, title, hint, 24.f);
+                    ui.spinner(ui::center({rr.right() - 40, rr.y, 20, rr.h}, 16, 16), ui.theme().text_dim, 2);
+                } else if (st == S::not_installed || st == S::relogin) {
+                    const bool install = st == S::not_installed;
+                    const auto label = lyren::tr(install ? "Install" : "Uninstall");
+                    const float bw = ui.button_width(label, true);
+                    rows.caption(rr, title, hint, bw);
+                    if (ui.button(ui.id(install ? "gnome-ext-install" : "gnome-ext-uninstall"), {rr.right() - 20 - bw, rr.y + (rr.h - control::medium) / 2, bw, control::medium},
+                                  label, install ? ui::ButtonKind::primary : ui::ButtonKind::secondary, install ? "download" : "trash")) {
+                        install ? ext->install() : ext->uninstall();
+                    }
+                } else {
+                    const auto upd_label = lyren::tr("Update");
+                    const float upd_w = show_update ? ui.button_width(upd_label, true) : 0.f;
+                    const float del_w = in_user_dir ? control::medium : 0.f;
+                    constexpr float tog_w = 44.f;
+                    rows.caption(rr, title, hint, tog_w + (del_w > 0 ? del_w + 10.f : 0.f) + (upd_w > 0 ? upd_w + 8.f : 0.f));
+                    float right = rr.right() - 20;
+                    bool on = st == S::enabled;
+                    if (ui.toggle(ui.id("gnome-ext-toggle"), {right - tog_w, rr.y + (rr.h - 24) / 2, tog_w, 24}, on)) {
+                        ext->set_enabled(on);
+                    }
+                    right -= tog_w + 10.f;
+                    if (in_user_dir) {
+                        if (ui.icon_button(ui.id("gnome-ext-uninstall"), {right - del_w, rr.y + (rr.h - control::medium) / 2, del_w, control::medium}, "trash", 15, false,
+                                           lyren::tr("Uninstall"))) {
+                            ext->uninstall();
+                        }
+                        right -= del_w + 8.f;
+                    }
+                    if (show_update && ui.button(ui.id("gnome-ext-update"), {right - upd_w, rr.y + (rr.h - control::medium) / 2, upd_w, control::medium}, upd_label,
+                                                 ui::ButtonKind::secondary, "refresh-cw")) {
+                        ext->install();
+                    }
+                }
+            }
+        }
         const float style_in = island ? island_k : 1 - island_k;
         // Sliders preview their value while held and only write the setting on release.
         auto preview = shell_.stage_theme();
@@ -1445,26 +1473,22 @@ namespace lyren {
         }
 
         if (rows.visible(stage)) {
-            // A plain ground, down over the next row's hairline. In a light theme only the white words need a dark one.
+            // A plain ground. In a light theme only the white words need a dark one.
             const auto &t = ui.theme();
-            const float depth = t.dark ? 0.2f : std::lerp(0.72f, 0.04f, island_k);
-            p.rect({stage.x, stage.y, stage.w, stage.h + 1}, t.bg.mix(t.text, depth), {rows.radius, rows.radius, 0, 0});
+            p.rect(stage, t.bg.mix(t.text, t.dark ? 0.2f : std::lerp(0.84f, 0.04f, island_k)), t.radius_sheet());
             ui.push_clip(stage);
             UseTheme on_desktop(ui, preview);
-            float extra_h = 0;
             if (island_k < 1) {
                 Fade fade(p, 1 - island_k);
-                extra_h = std::round((1 - island_k) * std::max(0.f, desktop.floating(ui, stage, false).h - island_open_h));
+                if (const float h = desktop.floating(ui, stage, false).h; h != std::exchange(lyrics_h_, h)) {
+                    ui.redraw();
+                }
             }
             if (island_k > 0) {
                 Fade fade(p, island_k);
                 desktop.island(ui, stage, false);
             }
             ui.pop_clip();
-            if (extra_h != lyrics_extra_h_) {
-                lyrics_extra_h_ = extra_h;
-                ui.redraw();
-            }
         }
     }
 
@@ -1622,10 +1646,10 @@ namespace lyren {
             const auto count_str = lyren::trf("{}/{} connected", connected_count, account_sources);
             const auto note_st = t.style(type::caption, t.text_dim);
             const float cw = std::ceil(p.measure(count_str, note_st)) + 1;
-            ui.label({rows.x + 4, rows.y, cw, 20}, count_str, note_st);
+            ui.label({rows.x, rows.y, cw, 20}, count_str, note_st);
             if (rows.w - cw > 180) {
-                p.icon("lock", {rows.x + 4 + cw + 14, rows.y + 4, 12, 12}, t.faint());
-                ui.label({rows.x + 4 + cw + 30, rows.y, rows.w - cw - 34, 20}, lyren::tr("Sign-ins are encrypted on this device"), t.style(type::caption, t.faint()));
+                p.icon("lock", {rows.x + cw + 14, rows.y + 4, 12, 12}, t.faint());
+                ui.label({rows.x + cw + 30, rows.y, rows.w - cw - 30, 20}, lyren::tr("Sign-ins are encrypted on this device"), t.style(type::caption, t.faint()));
             }
             rows.y += 28;
         }
@@ -1701,26 +1725,12 @@ namespace lyren {
 
             const float tx = face.right() + 14, text_w = std::max(0.f, right - tx);
             const auto name_style = t.style(type::body, t.text, text::semibold);
-            const auto name_sv = lyren::tr(entry.name);
-            const float nw = std::min(std::ceil(p.measure(name_sv, name_style)) + 1, text_w);
-            ui.label({tx, rr.y + 13, nw, 22}, name_sv, name_style);
-            float bx = tx + nw + 8;
-            if (active && bx + 48 < tx + text_w) {
-                const auto badge_sv = lyren::tr("Active");
-                const auto badge_st = t.style(type::micro, t.accent, text::medium);
-                const float bw = std::ceil(p.measure(badge_sv, badge_st)) + 12;
-                const Rect pill{bx, rr.y + 15, bw, 18};
-                p.rect(pill, t.accent.with_alpha(0.14f), 9);
-                ui.label(pill, badge_sv, badge_st, Align::center);
-                bx += bw + 6;
-            }
+            const auto [b1, b2] = two_line_baselines(p, rr, name_style.size, t.fs(type::caption), 4.f);
+            const float nw = p.text(tx, b1, lyren::tr(entry.name), name_style, text_w);
             if (account && account->vip) {
                 const auto vip_st = t.style(type::micro, t.accent, text::semibold);
-                const float vw = std::ceil(p.measure("VIP", vip_st)) + 10;
-                if (bx + vw <= tx + text_w) {
-                    const Rect pill{bx, rr.y + 15, vw, 18};
-                    p.rect(pill, t.accent.with_alpha(0.14f), 9);
-                    ui.label(pill, "VIP", vip_st, Align::center);
+                if (nw + 8 + p.measure("VIP", vip_st) <= text_w) {
+                    p.text(tx + nw + 8, b1, "VIP", vip_st);
                 }
             }
 
@@ -1742,7 +1752,7 @@ namespace lyren {
                                             : signer_only         ? lyren::tr("Signing service connected, not signed in")
                                             : caps.session_import ? lyren::tr("Not signed in, anonymous playback ready")
                                                                   : lyren::tr("Not signed in");
-            ui.label({tx, rr.y + 37, text_w, 18}, status, t.style(type::caption, (!has_acct || account || signer_only) ? t.text_dim : t.faint()));
+            p.text(tx, b2, status, t.style(type::caption, (!has_acct || account || signer_only) ? t.text_dim : t.faint()), text_w);
 
             // Clicking the info area switches to that platform.
             if (const auto hit = ui.interact(rid, {rr.x + 12, rr.y + 6, std::max(0.f, right - rr.x - 16), rr.h - 12}); !active) {
@@ -1787,6 +1797,21 @@ namespace lyren {
             shell_.set_setting("interface", "language", language == 0 ? "\"zh\"" : "\"en\"");
         }
         {
+            static constexpr std::array<std::string_view, 6> spd_labels{"0.5x", "0.75x", "1x", "1.5x", "2x", "3x"};
+            int spd_idx = -1;
+            const double cur_speed = clamp_scroll_speed(env_.config.interface.scroll_speed);
+            for (size_t i = 0; i < scroll_speeds.size(); ++i) {
+                if (std::abs(scroll_speeds[i] - cur_speed) < 0.01) {
+                    spd_idx = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (rows.segmented("scroll-speed", lyren::tr("Scroll speed"), {}, spd_labels, spd_idx, false, false)) {
+                const double spd = scroll_speeds[static_cast<size_t>(spd_idx)];
+                shell_.set_setting("interface", "scroll_speed", std::format("{:.2f}", spd));
+            }
+        }
+        {
             auto name = [](int fps) {
                 return fps == 0 ? std::string(lyren::tr("Display rate")) : std::to_string(fps) + " fps";
             };
@@ -1811,15 +1836,20 @@ namespace lyren {
             shell_.set_setting("gpu", "device", gpu == 0 ? "\"integrated\"" : "\"discrete\"");
         }
 #endif
-        rows.bool_setting("close-to-background", lyren::tr("Close to background"), lyren::tr("Keep playing in the background when the window closes"),
-                          env_.config.interface.close_to_background, "interface", "close_to_background", false, false);
 #ifdef __APPLE__
         if (ui.now - default_checked_ >= 5.0) {
             default_checked_ = ui.now;
             default_player_ = lymac_is_default_player() != 0;
         }
+        const bool closes_card = default_player_;
+#else
+        constexpr bool closes_card = false;
+#endif
+        rows.bool_setting("close-to-background", lyren::tr("Close to background"), lyren::tr("Keep playing in the background when the window closes"),
+                          env_.config.interface.close_to_background, "interface", "close_to_background", false, closes_card);
+#ifdef __APPLE__
         if (!default_player_ && rows.button("default-player", lyren::tr("Default music player"), lyren::tr("Open audio files in Finder with Lyren; macOS confirms each format"),
-                                            lyren::tr("Set as default"), "music", false, false)) {
+                                            lyren::tr("Set as default"), "music", false, true)) {
             lymac_make_default_player(
                 [](void *self, int ok) {
                     auto &page = *static_cast<SettingsPage *>(self);
@@ -1830,9 +1860,10 @@ namespace lyren {
                 },
                 this);
         }
-#endif
+#else
         rows.bool_setting("check-updates", lyren::tr("Automatic update checks"), lyren::tr("Check GitHub Releases for new versions on startup"),
                           env_.config.interface.check_updates, "interface", "check_updates", false, true);
+#endif
 
         const auto audio_bytes = format_bytes(audio_cache_bytes_);
         const auto image_bytes = format_bytes(images_.bytes() + images_.disk_bytes());
@@ -1865,8 +1896,22 @@ namespace lyren {
                         false)) {
             shell_.show_shortcuts(ui);
         }
-        if (rows.button("config-file", lyren::tr("Config file"), lyren::tr("Corner radius and custom color overrides live here"), lyren::tr("Open"), "file-cog", false, true)) {
+        if (rows.button("config-file", lyren::tr("Config file"), lyren::tr("Corner radius and custom color overrides live here"), lyren::tr("Open"), "file-cog", false, false)) {
             shell_.open_config();
+        }
+#ifdef __APPLE__
+        const auto purge_hint = lyren::tr("Delete config, accounts, local playlists, and cache, then quit");
+        const auto purge_warning = lyren::tr("This permanently removes Lyren's config, saved accounts, local playlists, listening history, and cache, then quits Lyren. "
+                                             "Exported files in your Pictures and Music folders are kept.");
+#else
+        const auto purge_hint = lyren::tr("Delete config, accounts, local playlists, cache, and GNOME extension, then quit");
+        const auto purge_warning = lyren::tr("This permanently removes Lyren's config, saved accounts, local playlists, listening history, cache, and GNOME Shell extension, then "
+                                             "quits Lyren. Exported files in your Pictures and Music folders are kept.");
+#endif
+        if (rows.button("purge-data", lyren::tr("User data"), purge_hint, lyren::tr("Delete all"), "trash", false, true)) {
+            ui.confirm(std::string(lyren::tr("Delete all user data")), std::string(purge_warning), std::string(lyren::tr("Delete and quit")), "trash", [this] {
+                shell_.purge_data();
+            });
         }
 
         // About & version status card.
@@ -1876,9 +1921,10 @@ namespace lyren {
                 auto &p = ui.painter();
                 const auto &t = ui.theme();
                 auto &upd = shell_.updates;
-                const auto st = upd.status();
 
                 float right = rr.right() - 20;
+#ifndef __APPLE__ // the releases are for Linux
+                const auto st = upd.status();
                 if (st == Updates::Status::checking) {
                     const Rect spin{right - control::medium, rr.y + (rr.h - control::medium) / 2, control::medium, control::medium};
                     ui.spinner(ui::center(spin, 16, 16), t.text_dim, 2);
@@ -1905,6 +1951,7 @@ namespace lyren {
                     }
                     right = cbtn.x - 14;
                 }
+#endif
 
                 const float tx = rr.x + 20, text_w = std::max(0.f, right - tx);
                 const auto title_st = t.style(type::body, t.text, text::semibold);
@@ -1912,16 +1959,16 @@ namespace lyren {
                 const float name_w = std::min(std::ceil(p.measure("Lyren", title_st)) + 1, text_w);
                 p.text(tx, b1, "Lyren", title_st, name_w);
                 const auto ver_text = small_format<32>("v{}", upd.current());
-                const auto ver_st = t.style(type::micro, t.text_dim, text::medium | text::tabular_nums);
-                const float vw = std::ceil(p.measure(ver_text, ver_st)) + 14;
-                if (name_w + 8 + vw <= text_w) {
-                    const Rect pill{tx + name_w + 8, std::round(cap_center_y(b1, title_st.size) - 9.f), vw, 18};
-                    p.rect(pill, t.fill(1.25f), 9);
-                    ui.label(pill, ver_text, ver_st, Align::center);
+                const auto ver_st = t.style(type::caption, t.text_dim, text::tabular_nums);
+                if (name_w + 8 + p.measure(ver_text, ver_st) <= text_w) {
+                    p.text(tx + name_w + 8, b1, ver_text, ver_st);
                 }
 
                 std::string status_str;
                 ui::Color status_col = t.text_dim;
+#ifdef __APPLE__
+                status_str = "macOS";
+#else
                 switch (st) {
                     case Updates::Status::idle:
                         status_str = "GitHub Releases";
@@ -1940,90 +1987,10 @@ namespace lyren {
                         status_str = std::string(lyren::tr("Could not check for updates"));
                         break;
                 }
+#endif
                 p.text(tx, b2, status_str, t.style(type::caption, status_col), text_w);
             }
         }
-    }
-
-    // Precision audio quality readout paired with a real-time multi-band acoustic spectrum driven by output levels.
-    void SettingsPage::quality_header(ui::Ui &ui, Rect r, int quality) {
-        auto &p = ui.painter();
-        const auto &t = ui.theme();
-        const auto idx = std::min(static_cast<size_t>(std::max(quality, 0)), quality_specs.size() - 1);
-        const auto &spec = quality_specs[idx];
-
-        const float dt = meter_time_ > 0 ? static_cast<float>(ui.now - meter_time_) : 0.f;
-        meter_.follow(playback_.player().levels(), dt);
-        meter_time_ = ui.now;
-
-        float right = r.right();
-        if (r.w >= 380) {
-            constexpr int bars = 14;
-            constexpr float bw = 2.5f, gap = 3.f, max_h = 26.f;
-            constexpr float meter_w = bars * bw + (bars - 1) * gap;
-            const bool active = playback_.playing() && !playback_.player().buffering() && t.motion > 0;
-            const float live = ui.anim(ui.id("audio-spectrum-live"), active ? 1.f : 0.f, 280);
-            const float mx = right - meter_w, cy = r.y + r.h / 2;
-            const float low = meter_.band(0), mid = meter_.band(1), high = meter_.band(2);
-            constexpr float tau = 2 * std::numbers::pi_v<float>;
-            for (int i = 0; i < bars; ++i) {
-                const float u = static_cast<float>(i) / static_cast<float>(bars - 1);
-                // Smoothly blend sub-bass/kick on the left, vocals/midrange in the centre, and air/transients on the right.
-                const float band = u < 0.45f ? std::lerp(low, mid, u / 0.45f) : std::lerp(mid, high, (u - 0.45f) / 0.55f);
-                const float arch = std::sin(std::numbers::pi_v<float> * (0.12f + 0.76f * u));
-                const float ripple = 0.5f + 0.5f * std::sin(tau * static_cast<float>(std::fmod(ui.now * (1.5 + 0.19 * i), 1.0)) + static_cast<float>(i) * 0.85f);
-                const float energy = std::clamp((0.84f * band + 0.16f * ripple * live) * (0.68f + 0.32f * arch), 0.f, 1.f);
-                const float h = bw + (max_h - bw) * energy;
-                const ui::Color bar_c = t.text.with_alpha(0.14f).mix(t.accent.with_alpha(0.65f + 0.35f * energy), std::clamp(energy * 1.35f + 0.18f * live, 0.f, 1.f));
-                p.rect({mx + static_cast<float>(i) * (bw + gap), cy - h / 2, bw, h}, bar_c, bw / 2);
-            }
-            if (live > 0.005f || meter_.moving()) {
-                ui.keep_animating();
-            }
-            right = mx - 14;
-
-            const auto &player = playback_.player();
-            const auto &stream_spec = playback_.stream_spec();
-            const float info_a =
-                ui.anim(ui.id("audio-live-info"),
-                        playback_.current() && r.w >= 480 && (!player.codec().empty() || !stream_spec.format.empty() || !playback_.level().empty()) ? 1.f : 0.f, pace::steady);
-            if (info_a > 0.01f) {
-                Fade fade(p, info_a);
-                const std::string_view tier_sv = quality_name(playback_.level());
-                const std::string_view codec_sv = !player.codec().empty() ? player.codec() : std::string_view(stream_spec.format);
-                const uint32_t rate_hz = player.format().rate > 0 ? player.format().rate : static_cast<uint32_t>(std::max(0, stream_spec.sample_rate));
-                SmallText<64> tech;
-                if (!codec_sv.empty() && (rate_hz > 0 || stream_spec.bit_depth > 0)) {
-                    tech = audio_spec_label(codec_sv, stream_spec.bit_depth, rate_hz);
-                }
-                const float col_w = std::min(148.f, std::max(0.f, right - r.x - 180));
-                if (col_w > 48) {
-                    if (!tier_sv.empty() && tech.len != 0) {
-                        ui.label({right - col_w, r.y + 3, col_w, 18}, tier_sv, t.style(type::caption, t.text, text::medium), Align::right);
-                        ui.label({right - col_w, r.y + 22, col_w, 18}, tech, t.style(type::micro, t.faint(), text::tabular_nums), Align::right);
-                    } else {
-                        const std::string_view single = tech.len != 0 ? std::string_view(tech) : tier_sv;
-                        ui.label({right - col_w, r.y + (r.h - 18) / 2, col_w, 18}, single, t.style(type::caption, t.text_dim, text::tabular_nums), Align::right);
-                    }
-                    right -= col_w + 12;
-                }
-            }
-        }
-
-        const float left_w = std::max(0.f, right - r.x);
-        const auto title_st = t.style(type::lead, t.text, text::semibold);
-        const auto title_sv = lyren::tr(spec.name);
-        const float tw = std::min(std::ceil(p.measure(title_sv, title_st)) + 1, left_w);
-        ui.label({r.x, r.y, tw, 22}, title_sv, title_st);
-
-        const auto badge_st = t.style(type::micro, t.accent, text::medium | text::tabular_nums);
-        const float bw = std::ceil(p.measure(spec.badge, badge_st)) + 14;
-        if (tw + 10 + bw <= left_w) {
-            const Rect badge{r.x + tw + 10, r.y + 1, bw, 20};
-            p.rect(badge, t.accent.with_alpha(0.13f), 10);
-            ui.label(badge, spec.badge, badge_st, Align::center);
-        }
-        ui.label({r.x, r.y + 25, left_w, 18}, lyren::tr(spec.detail), t.style(type::caption, t.text_dim));
     }
 
     // A window in miniature, in the colours of a theme: sidebar, page with covers, and a player bar.

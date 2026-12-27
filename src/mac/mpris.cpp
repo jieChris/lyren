@@ -67,4 +67,8 @@ namespace lyren {
         return false;
     }
 
+    bool instance_running(Bus &) {
+        return lymac_other_instance() != 0;
+    }
+
 } // namespace lyren

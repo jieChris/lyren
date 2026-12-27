@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -8,7 +9,6 @@
 
 #include "app/view/draw.hpp"
 #include "app/view/part.hpp"
-#include "audio/meter.hpp"
 #include "core/string_map.hpp"
 #include "sys/config.hpp"
 #include "text/fonts.hpp"
@@ -41,26 +41,24 @@ namespace lyren {
         void general_tab(ui::Ui &ui, Rows &rows);
         void open_font_picker(ui::Ui &ui, const FontSlot &slot);
         void theme_mock(ui::Ui &ui, ui::Rect r, const ui::ColorScheme &scheme, ui::Color accent, bool neutral);
-        void quality_header(ui::Ui &ui, ui::Rect r, int quality);
 
         int tab_ = 0, tab_dir_ = 1;
         double tab_since_ = -10;
         bool rail_ = true;
         SharedSlot title_slot_;
-        float lyrics_extra_h_ = 0; // extra space for large lyrics with translations
+        float lyrics_h_ = 0; // of the floating lyrics in the preview
         std::array<float, 5> heights_{};
         StringMap<float> sliders_; // values being dragged, written on release
         std::optional<audio::EqSettings> eq_draft_;
         int eq_drag_band_ = -1;
         int eq_reset_band_ = -1;
-        std::optional<std::vector<text::FontInfo>> system_fonts_;
-        std::optional<std::vector<text::FontInfo>> scanned_fonts_;
+        std::shared_ptr<const std::vector<text::FontInfo>> system_fonts_;
+        std::shared_ptr<const std::vector<text::FontInfo>> scanned_fonts_;
         std::atomic<bool> font_scan_ready_{false};
         bool font_scan_started_ = false;
         std::jthread font_scan_thread_;
 
-        audio::Follower meter_{};
-        double meter_time_ = 0, cache_checked_ = -100, outputs_checked_ = -100;
+        double cache_checked_ = -100, outputs_checked_ = -100;
 #ifdef __APPLE__
         double default_checked_ = -100;
         bool default_player_ = true; // Finder opens audio files with Lyren

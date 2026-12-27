@@ -42,8 +42,9 @@ namespace lyren {
             }
             const Rect left = ui::cut_left(body, std::round(body.w * 0.44f));
             ui::cut_left(body, 48);
-            const float max_side = body.h > 840 ? std::lerp(440.f, 500.f, fs_k) : body.h > 780 ? 440.f : 380.f;
-            const float side = std::floor(std::min({left.w - 24, left.h - 136, max_side}));
+            const float base = std::lerp(380.f, 440.f, std::clamp((body.h - 700.f) / 160.f, 0.f, 1.f));
+            const float max_side = std::lerp(base, 500.f, fs_k);
+            const float side = std::max(72.f, std::floor(std::min({left.w - 24, left.h - 136, max_side})));
             // Keep a quiet right gutter for the seek timestamp on hover so long lyric lines never collide with it.
             const float lyrics_w = std::min(std::max(body.w - 48, 200.f), std::lerp(620.f, 860.f, fs_k));
             return {{left.x + (left.w - side) / 2, left.y + (left.h - side - 112) / 2, side, side}, {body.x, body.y, lyrics_w, body.h}};
@@ -154,6 +155,7 @@ namespace lyren {
         }
         aux_ = aux;
         shell_.changed();
+        shell_.desktop_changed();
         env_.redraw();
     }
 
@@ -330,7 +332,8 @@ namespace lyren {
         const float resting = 0.97f + 0.03f * presence;
         large.cover = ui::center(large.cover, large.cover.w * resting, large.cover.h * resting);
         const Rect staged = mix(stacked.cover, large.cover, wide);
-        const float under = smooth01((staged.w - stacked.cover.w) / (std::min(160.f, large.cover.w) - stacked.cover.w));
+        const float span = std::min(160.f, large.cover.w) - stacked.cover.w;
+        const float under = span > 0.5f ? smooth01((staged.w - stacked.cover.w) / span) : 0.f;
         const auto &player = playback_.player();
         const auto &stream_spec = playback_.stream_spec();
         const bool has_audio_info = !player.codec().empty() || !stream_spec.format.empty() || !playback_.level().empty() || playback_.fallback_source().has_value();
@@ -512,6 +515,9 @@ namespace lyren {
                     }
                     if (fit.clicked) {
                         show_audio_info(ui);
+                    }
+                    if (fit.right_clicked && song.source != Source::local) {
+                        shell_.bar.open_quality_menu(ui, fit.px, fit.py);
                     }
                 }
                 const ui::Color ink = t.faint().mix(t.text.with_alpha(0.86f), fhot);
@@ -1127,7 +1133,7 @@ namespace lyren {
             if (!selecting_ && ui.now >= manual_until_) {
                 manual_ = scroll_at(static_cast<size_t>(dots_idx)) + target.gap;
             }
-            manual_ = std::clamp(manual_ + ui.input().scroll_y, 0.f, total + (has_dots ? room : 0.f));
+            manual_ = std::clamp(manual_ + ui.input().scroll_y * ui.scroll_speed(), 0.f, total + (has_dots ? room : 0.f));
             ui.input().scroll_y = 0;
             if (!selecting_) {
                 manual_until_ = ui.now + 3;
@@ -1524,7 +1530,8 @@ namespace lyren {
             const auto &player = playback_.player();
             const auto &spec = playback_.stream_spec();
             const auto fmt = player.format();
-            std::string quality = playback_.level().empty() ? "—" : std::string(quality_name(playback_.level()));
+            const bool can_switch_quality = track != nullptr && track->source != Source::local;
+            std::string quality = playback_.level().empty() ? (can_switch_quality ? std::string(shell_.bar.quality_label()) : "—") : std::string(quality_name(playback_.level()));
             if (playback_.trial()) {
                 quality += std::format(" ({})", lyren::tr("Preview"));
             }
@@ -1633,7 +1640,29 @@ namespace lyren {
             for (size_t i = 0; i < rows.size(); ++i) {
                 const float kw = std::min(r.w * 0.44f, std::ceil(p.measure(rows[i].first, key_st)) + 8);
                 u.label({r.x, y, kw, row_h}, rows[i].first, key_st);
-                u.label({r.x + kw + 8, y, std::max(0.f, r.w - kw - 8), row_h}, rows[i].second, rows[i].second == "—" ? empty_st : val_st, Align::right);
+                if (i == 1 && can_switch_quality) {
+                    const float max_vw = std::max(0.f, r.w - kw - 8.f);
+                    const float tw = std::min(std::ceil(p.measure(rows[i].second, val_st)), std::max(0.f, max_vw - 30.f));
+                    const float bw = std::min(max_vw, tw + 30.f);
+                    const Rect btn{r.right() - bw, y + 4.f, bw, row_h - 8.f};
+                    const ui::Id qid = u.id("audio-info-quality");
+                    const auto it = u.interact(qid, btn);
+                    if (it.hovered) {
+                        u.cursor = wl::Cursor::pointer;
+                    }
+                    const auto [hot, down] = u.feel(qid, it, ui::pace::quick);
+                    const Rect box = btn.inset(down * 0.8f);
+                    if (hot > 0.005f) {
+                        p.rect(box, t.fill((1.15f + 0.55f * down) * hot), t.round(box.h));
+                    }
+                    u.label({box.x + 8.f, box.y, std::max(0.f, box.w - 28.f), box.h}, rows[i].second, val_st, Align::right);
+                    p.icon("chevron-down", {box.right() - 18.f, box.y + (box.h - 12.f) / 2.f, 12.f, 12.f}, t.text_dim.mix(t.text, hot));
+                    if (it.clicked) {
+                        shell_.bar.open_quality_menu(u, btn.x, btn.bottom() + 6.f);
+                    }
+                } else {
+                    u.label({r.x + kw + 8, y, std::max(0.f, r.w - kw - 8), row_h}, rows[i].second, rows[i].second == "—" ? empty_st : val_st, Align::right);
+                }
                 if (i + 1 < rows.size()) {
                     p.rect({r.x, y + row_h - 1, r.w, 1}, t.line(0.5f));
                 }

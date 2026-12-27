@@ -74,3 +74,18 @@ int lymac_keychain_set(const char *account, const char *data, unsigned long size
         return status == errSecSuccess ? 0 : fail(status, err, err_size);
     }
 }
+
+int lymac_keychain_clear(void) {
+    @autoreleasepool {
+        [memory removeAllObjects];
+        if (!enabled) {
+            return 0;
+        }
+        OSStatus status = SecItemDelete((__bridge CFDictionaryRef) @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : @"Lyren",
+            (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitAll,
+        });
+        return status == errSecSuccess || status == errSecItemNotFound ? 0 : -1;
+    }
+}

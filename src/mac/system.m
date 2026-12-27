@@ -220,3 +220,16 @@ void lymac_status_stop(void) {
     }
     status_target = nil;
 }
+
+int lymac_other_instance(void) {
+    NSString *identifier = NSBundle.mainBundle.bundleIdentifier;
+    if (!identifier) {
+        return 0;
+    }
+    for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
+        if (app.processIdentifier != getpid()) {
+            return 1;
+        }
+    }
+    return 0;
+}

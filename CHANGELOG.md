@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.1.13](https://github.com/huxint/lyren/compare/v0.1.12...v0.1.13) (2026-12-26)
+
+
+### Features
+
+* **playback,ui:** switch audio quality from the active track instead of Settings ([89919f4](https://github.com/huxint/lyren/commit/89919f464768c490b540a8a68bb990d850810945))
+* **ui,settings:** add configurable mouse scroll speed ([05aece7](https://github.com/huxint/lyren/commit/05aece773f1470f2e8a3093146e2b662732c37fd))
+
+
+### Bug Fixes
+
+* **audio,playback:** restore HTTP 403 URL retry and guard gapless speed changes ([8d9e032](https://github.com/huxint/lyren/commit/8d9e0320020067d8faa4bf7570722486be64efa3))
+* **browser,view:** guard playlist reorder/close_local_playlist and rebind search_page switches ([7860f88](https://github.com/huxint/lyren/commit/7860f88be2c9a1bbc545bb599988dddc7ad77dc6))
+* **gnome-shell:** preserve pre-drag position when Escape cancels floating drag ([b5576db](https://github.com/huxint/lyren/commit/b5576db477aead568eebedbca3a52dba77782ffd))
+* **kugou:** filter playhistory tombstones, sort recent plays by time, and classify type=1 playlists as collected ([eaed429](https://github.com/huxint/lyren/commit/eaed4297c850db6e471d5ee31e35b1f3f67af38f))
+* **kugou:** sort account playlists by server position and fix reorder/heartbeat ([#45](https://github.com/huxint/lyren/issues/45)) ([8489a74](https://github.com/huxint/lyren/commit/8489a7462ec0de2c6200f5f8c678e26f935f789f))
+* **liked,providers:** resolve liked songs cover across all platforms ([f201913](https://github.com/huxint/lyren/commit/f20191322ab546a32aecd7b4e9b143f831cd09e0))
+* **lyrics:** require timed lines in YRC and bracket timing detection ([3df2fa9](https://github.com/huxint/lyren/commit/3df2fa9acf6c793fef9b3a02eab0685fdc97a0a4))
+* **model:** fix import co_await crash, teardown race, credential erasure, pins swap, and comments tab ([9e8ba39](https://github.com/huxint/lyren/commit/9e8ba3970ab70582ee06cc88a3ddd46e0f920361))
+* **playback,ui:** keep quality switcher visible across widths and preserve trial reload state ([b20dfb5](https://github.com/huxint/lyren/commit/b20dfb502ee83fc733e14b273790aecd4c2df864))
+* **playback:** isolate previous track position and lyrics on track switch ([#46](https://github.com/huxint/lyren/issues/46)) ([abb25cf](https://github.com/huxint/lyren/commit/abb25cf11c92783864e601cdc047ee7117feb77b))
+* **providers:** fix privileges, uid tracking, lyrics, auth, credits, and pagination ([fef214f](https://github.com/huxint/lyren/commit/fef214fac9beaf5f1a1978e2b235cc6ec6bcf142))
+* **ui,text,gfx:** fix atlas bounds, emoji spacing, RTL hit-test, menus, shadows, and GPU choice ([b55ac99](https://github.com/huxint/lyren/commit/b55ac9937407d0afe76892c2c735f77bd0b80748))
+* **view:** prevent null derefs, UAFs, OOB reads, and stale state ([09ee0dd](https://github.com/huxint/lyren/commit/09ee0dd7f0de55d48bf538bc7f9b07739042c739))
+
+## [0.1.12](https://github.com/huxint/lyren/compare/v0.1.11...v0.1.12) (2026-12-26)
+
+
+### Features
+
+* **desktop,dbus:** add GNOME Wayland fallback, dbusmenu tray, and lyrics presenter extension ([e7b5ffd](https://github.com/huxint/lyren/commit/e7b5ffd867dcb6d50bc8d92801d640a1080db9b5))
+* **gnome,ui:** manage bundled GNOME Shell lyrics extension from Settings ([8b8236d](https://github.com/huxint/lyren/commit/8b8236deda410c9ffd9980e9add078613065f3c5))
+* **nix:** support Nix and NixOS flake ([#42](https://github.com/huxint/lyren/issues/42)) ([4709a1b](https://github.com/huxint/lyren/commit/4709a1b4e806f8f131f6bb7b92e64da8fec09aa0))
+* **settings,cli:** add full user data purge on exit and --purge flag ([5df7367](https://github.com/huxint/lyren/commit/5df7367f4b555e4cacbf9d5548cbfc1f3650e4c3))
+* **ui,desktop:** preview sample lyrics in settings and tune Dynamic Island hover ([05a3f27](https://github.com/huxint/lyren/commit/05a3f27fcc032ff69c6409e19344f5e3e413d928))
+
+
+### Bug Fixes
+
+* **audio:** support ScopedFtzDaz on aarch64 and non-x86 targets ([4b7d0d1](https://github.com/huxint/lyren/commit/4b7d0d12fa048ba1195f9ea83989a644ae54d25d))
+* **gnome,sys:** harden extension D-Bus lifecycle and purge teardown ([1f5209d](https://github.com/huxint/lyren/commit/1f5209d5d89d2dc6abfbb6d12d7eabe5178bdd86))
+* **ui,gfx:** smooth stage cover sizing and lift 255 px clip-feather cap ([b368267](https://github.com/huxint/lyren/commit/b3682671e6c90ed2ef5d61586b0f8eb1e323eed1))
+* **ui,local:** suppress tooltips over menus, guard zero arcs, and set local stream format ([9ccacf7](https://github.com/huxint/lyren/commit/9ccacf72f447a96ca59bb7157dc8571bcbcb670d))
+* **ui:** prevent retry button from overlapping empty-list error detail ([34f062c](https://github.com/huxint/lyren/commit/34f062c00ea4789846543508d302c1478df56fd7))
+
+
+### Refactoring
+
+* **ui:** replace metadata pills with inline text and refine layout spacing ([7adebdd](https://github.com/huxint/lyren/commit/7adebdd0c718d8b410e3d58120e6f510a2650fdb))
+* **ui:** simplify recommend Bento cards and preserve titles at narrow widths ([d5d40c1](https://github.com/huxint/lyren/commit/d5d40c1bdd1e5fdf8b89ddad5accfe30b4034711))
+
 ## [0.1.11](https://github.com/huxint/lyren/compare/v0.1.10...v0.1.11) (2026-12-23)
 
 

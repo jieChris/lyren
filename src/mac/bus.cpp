@@ -28,6 +28,9 @@ namespace lyren {
 
     void Bus::watch_color_scheme(std::move_only_function<void(bool dark)> on_change) {
         on_scheme_ = std::move(on_change);
+        if (!on_scheme_) {
+            return lymac_watch_appearance(nullptr, nullptr);
+        }
         lymac_watch_appearance(
             [](void *self, int dark) {
                 auto *bus = static_cast<Bus *>(self);

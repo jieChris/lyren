@@ -452,7 +452,7 @@ namespace lyren::audio {
                 const Boundary bnd = boundaries_[br % boundary_slots];
                 if (bnd.pos <= r) {
                     boundary_read_.store(br + 1, std::memory_order_seq_cst);
-                    if (cancel_boundary_gen_.load(std::memory_order_acquire) == bnd.generation) {
+                    if (cancel_boundary_gen_.load(std::memory_order_seq_cst) == bnd.generation) {
                         pending_boundary_drain_ = true;
                         pending_boundary_drain_seq_ = cancel_boundary_seq_.load(std::memory_order_relaxed);
                         break;

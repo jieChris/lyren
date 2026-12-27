@@ -60,6 +60,7 @@ namespace lyren {
         std::string initial_about;
         std::optional<bool> initial_hidden;
         bool hidden = false;
+        bool hidden_dirty = false;
         bool make_public = false;
         bool about_known = false;
         bool loading_meta = false;
@@ -110,7 +111,9 @@ namespace lyren {
                 }
                 if (res->hidden.has_value() && !st->initial_hidden.has_value()) {
                     st->initial_hidden = res->hidden;
-                    st->hidden = *res->hidden;
+                    if (!st->hidden_dirty) {
+                        st->hidden = *res->hidden;
+                    }
                 }
             }
             env_.redraw();
@@ -166,7 +169,9 @@ namespace lyren {
             } else {
                 ui.label({r.x, y + 6, r.w - 60, 20}, lyren::tr("Private playlist"), t.style(type::body, t.text));
                 ui.label({r.x, y + 28, r.w - 60, 18}, lyren::tr("Only you can see it"), t.style(type::caption, t.text_dim));
-                ui.toggle(ui.id("playlist-hidden"), {r.right() - 40, y + 15, 40, 22}, state->hidden);
+                if (ui.toggle(ui.id("playlist-hidden"), {r.right() - 40, y + 15, 40, 22}, state->hidden)) {
+                    state->hidden_dirty = true;
+                }
             }
         }
         const auto name = trim(state->name);
@@ -197,7 +202,7 @@ namespace lyren {
             if (with_about && state->about_known && state->about != state->initial_about) {
                 update.about = state->about;
             }
-            if (!create && caps.playlist_privacy_edit && (!state->initial_hidden.has_value() || state->hidden != *state->initial_hidden)) {
+            if (!create && caps.playlist_privacy_edit && (state->initial_hidden ? state->hidden != *state->initial_hidden : state->hidden_dirty)) {
                 update.hidden = state->hidden;
             } else if (ncm_make_public && state->make_public) {
                 update.hidden = false;
@@ -1417,27 +1422,23 @@ namespace lyren {
             const auto name_st = t.style(type::body, t.text, text::medium);
             float x = tx + p.text(tx, rr.y + 24, src_name, name_st, tw) + 8;
 
-            auto draw_pill = [&](std::string_view label, bool accent_pill) {
-                const auto pst = t.style(type::micro, accent_pill ? t.accent : t.text_dim, text::medium);
-                const float pw = std::ceil(p.measure(label, pst)) + 12;
-                if (x + pw <= tx + tw) {
-                    const Rect pill{x, rr.y + 9, pw, 18};
-                    p.rect(pill, accent_pill ? t.accent.with_alpha(0.14f) : t.fill(1.1f), 9);
-                    ui.label(pill, label, pst, ui::Align::center);
-                    x += pw + 6;
+            auto note = [&](std::string_view label, bool lit) {
+                const auto st = t.style(type::micro, lit ? t.accent : t.text_dim, text::medium);
+                if (x + p.measure(label, st) <= tx + tw) {
+                    x += p.text(x, rr.y + 24, label, st) + 8;
                 }
             };
             if (active) {
-                draw_pill(lyren::tr("Active"), true);
+                note(lyren::tr("Active"), true);
             }
             if (cand.word_timed) {
-                draw_pill(lyren::tr("Word-timed"), !active);
+                note(lyren::tr("Word-timed"), !active);
             }
             if (cand.has_translation) {
-                draw_pill(lyren::tr("Translation"), false);
+                note(lyren::tr("Translation"), false);
             }
             if (cand.has_romanization) {
-                draw_pill(lyren::tr("Romanization"), false);
+                note(lyren::tr("Romanization"), false);
             }
 
             std::string meta = cand.track.title;

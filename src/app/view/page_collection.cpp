@@ -248,10 +248,11 @@ namespace lyren {
         const auto &t = ui.theme();
         const Rect body = page_frame(r);
         const auto &entries = env_.providers.entries();
-        const auto &source = browser_.search_source();
-        const auto &sk = env_.providers.contains(source.source, source.instance) ? source : browser_.active_key();
-        const auto &search_provider = env_.provider(sk.source, sk.instance);
-        const std::string_view source_short = source_short_label(env_.providers, sk.source, sk.instance);
+        auto resolve_source = [&]() -> const SourceKey & {
+            const auto &source = browser_.search_source();
+            return env_.providers.contains(source.source, source.instance) ? source : browser_.active_key();
+        };
+        const SourceKey *sk = &resolve_source();
         const std::array<std::string_view, 5> tabs = {lyren::tr("Tracks"), lyren::tr("Albums"), lyren::tr("Artists"), lyren::tr("Playlists"), lyren::tr("Users")};
         const std::array kinds = {lyren::tr("songs"), lyren::tr("albums"), lyren::tr("artists"), lyren::tr("playlists"), lyren::tr("users")};
 
@@ -259,7 +260,7 @@ namespace lyren {
         int active_src_idx = 0;
         for (const auto &entry : entries) {
             if (std::ranges::any_of(entry.provider->capabilities.search, std::identity{})) {
-                if (entry.source == sk.source && entry.instance == sk.instance) {
+                if (entry.source == sk->source && entry.instance == sk->instance) {
                     active_src_idx = static_cast<int>(searchable.size());
                 }
                 if (searchable.size() < searchable.capacity()) {
@@ -269,10 +270,6 @@ namespace lyren {
         }
 
         const auto heading = small_format<128>("\"{}\"", browser_.searched());
-        int &tab = browser_.search_tab();
-        const auto tab_enabled = search_provider.capabilities.search;
-        const ui::Id scroll = search_scroll_id(ui, tab);
-        Listing &shown = browser_.results(tab);
 
         // Native proportional Lyren segmented switcher aligned with the page title; collapses to a native chip menu when narrow.
         float title_max_w = body.w;
@@ -298,9 +295,10 @@ namespace lyren {
                 }
                 title_max_w = std::max(100.f, sw_x - body.x - 20.f);
             } else {
-                const float cw = std::min(ui.chip_width(source_short, true, true), std::max(84.f, body.w - 140.f));
+                const std::string_view chip_short = source_short_label(env_.providers, sk->source, sk->instance);
+                const float cw = std::min(ui.chip_width(chip_short, true, true), std::max(84.f, body.w - 140.f));
                 const Rect pill{body.right() - cw, sw_y + (control::medium - 30.f) / 2, cw, 30.f};
-                if (ui.chip(ui.id("search-source"), pill, source_short, true, "chevron-down", platform(sk.source).logo)) {
+                if (ui.chip(ui.id("search-source"), pill, chip_short, true, "chevron-down", platform(sk->source).logo)) {
                     std::vector<ui::MenuItem> menu;
                     menu.reserve(searchable.size());
                     for (size_t i = 0; i < searchable.size(); ++i) {
@@ -319,15 +317,28 @@ namespace lyren {
             }
         }
 
+        sk = &resolve_source();
+        const auto &search_provider = env_.provider(sk->source, sk->instance);
+        const std::string_view source_short = source_short_label(env_.providers, sk->source, sk->instance);
+        int &tab = browser_.search_tab();
+        const auto tab_enabled = search_provider.capabilities.search;
+
+        const Rect tab_bar{body.x, r.y + 96.f, body.w, 38};
+        p.rect({tab_bar.x, tab_bar.bottom() - 1, tab_bar.w, 1}, t.line());
+        constexpr float tab_act_h = 30.f;
+        const float initial_action_w = browser_.results(tab).error.empty() ? tab_act_h : ui.button_width(lyren::tr("Retry"), true);
+        if (page_tabs(ui, ui.id("search-tabs"), {tab_bar.x, tab_bar.y, std::max(0.f, tab_bar.w - initial_action_w - 10.f), tab_bar.h}, tabs, tab, tab_enabled)) {
+            browser_.ensure();
+        }
+        const ui::Id scroll = search_scroll_id(ui, tab);
+        Listing &shown = browser_.results(tab);
+
         ui.label({body.x, r.y + 28, title_max_w, 38}, heading, t.style(type::display, t.text, text::semibold));
         const auto sub_text = shown.loaded                             ? small_trf<96>("{}{} {} found", shown.more() ? lyren::tr("About ") : "", shown.total, kinds[tab])
                               : !shown.loading && !shown.error.empty() ? small_trf<96>("Could not search {}", source_short)
                                                                        : small_trf<96>("Searching {}", source_short);
         ui.label({body.x, r.y + 70, body.w, 20}, sub_text, t.style(type::label, t.text_dim));
 
-        const Rect tab_bar{body.x, r.y + 96.f, body.w, 38};
-        p.rect({tab_bar.x, tab_bar.bottom() - 1, tab_bar.w, 1}, t.line());
-        constexpr float tab_act_h = 30.f;
         const float action_w = shown.error.empty() ? tab_act_h : ui.button_width(lyren::tr("Retry"), true);
         const Rect action_r{tab_bar.right() - action_w, tab_bar.y + (tab_bar.h - tab_act_h) / 2, action_w, tab_act_h};
         auto reload = [&] {
@@ -347,12 +358,9 @@ namespace lyren {
         } else if (ui.button(ui.id("search-refresh"), action_r, lyren::tr("Retry"), ui::ButtonKind::secondary, "refresh-cw")) {
             reload();
         }
-        if (page_tabs(ui, ui.id("search-tabs"), {tab_bar.x, tab_bar.y, std::max(0.f, action_r.x - 10 - tab_bar.x), tab_bar.h}, tabs, tab, tab_enabled)) {
-            browser_.ensure();
-        }
 
         // Tab content slides toward the tab or platform that was picked.
-        Rect content{body.x - 12, tab_bar.bottom() + 10, body.w + 24, r.bottom() - tab_bar.bottom() - 18};
+        Rect content{body.x - 12, tab_bar.bottom() + 10, body.w + 24, r.bottom() - tab_bar.bottom() - 10};
         Fade fade(p, tab_enter(ui, content));
         const double since = std::max({browser_.entered, browser_.tab_since, shown.since});
         const bool is_empty = shown.size() == 0;
@@ -491,8 +499,12 @@ namespace lyren {
                                        const auto &liked = shelf().liked;
                                        const auto &list = browser_.route().list;
                                        const auto *info = list ? list->playlist.get() : nullptr;
+                                       const std::string_view cover = info && !info->cover.empty() ? std::string_view(info->cover)
+                                                                      : !liked.cover.empty()       ? std::string_view(liked.cover)
+                                                                      : list                       ? first_track_cover(list->tracks)
+                                                                                                   : std::string_view{};
                                        shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread,
-                                                              std::string(lyren::tr("Liked songs")), info && !info->cover.empty() ? info->cover : liked.cover);
+                                                              std::string(lyren::tr("Liked songs")), std::string(cover));
                                    },
                                    active ? ui::ButtonKind::tonal : ui::ButtonKind::secondary});
             }
@@ -613,13 +625,13 @@ namespace lyren {
                                                : page == Page::album && !tracks.empty() && !tracks.front().album.empty() ? std::string_view(tracks.front().album)
                                                : page == Page::album                                                     ? lyren::tr("Album")
                                                                                                                          : lyren::tr("Playlist");
-        const std::string_view detail_art = !c.cover.empty() ? std::string_view(c.cover) : !tracks.empty() ? std::string_view(tracks.front().cover) : std::string_view{};
+        const uint32_t art_px = static_cast<uint32_t>(Images::tier(lay.art_d * p.scale()));
+        const std::string_view detail_art = !built_in ? resolve_cover(art_px, {c.cover}, tracks) : std::string_view{};
         const std::string_view detail_placeholder = page == Page::album ? "disc-album" : "list-music";
         // When playlist metadata arrives with a different CDN cover URL, keep showing the previous ready cover until
         // the new one finishes decoding instead of flashing back to a blank skeleton.
         bool next_art_ready = false;
         if (!detail_art.empty()) {
-            const uint32_t art_px = static_cast<uint32_t>(Images::tier(lay.art_d * p.scale()));
             const auto &next_art = images_.get(detail_art, art_px);
             next_art_ready = next_art.ready;
             if (next_art.ready && (detail_.list_art_prev.empty() || detail_.list_art_prev == detail_art || ui.progress(next_art.ready_at, 320, ease::standard) >= 1.f)) {
@@ -665,10 +677,7 @@ namespace lyren {
             ui::Enabled head_live(ui, head_a > 0.35f, 1.f);
             switch (page) {
                 case Page::liked: {
-                    const std::string_view art_url = playlist && !playlist->cover.empty() ? std::string_view(playlist->cover)
-                                                     : !shelf().liked.cover.empty()       ? std::string_view(shelf().liked.cover)
-                                                     : !tracks.empty()                    ? std::string_view(tracks.front().cover)
-                                                                                          : std::string_view{};
+                    const std::string_view art_url = resolve_cover(art_px, {playlist ? std::string_view(playlist->cover) : std::string_view{}, shelf().liked.cover}, tracks);
                     if (!art_url.empty()) {
                         cover(ui, cov, art_url, t.radius_l(), "heart-fill");
                         const auto it = ui.interact(ui.id("list-link"), cov);
@@ -700,8 +709,7 @@ namespace lyren {
                 case Page::daily: {
                     built_in_art(p, t, cov, 0.98f, t.radius_l(), "");
                     const float day_fs = std::round(std::lerp(std::lerp(type::numeral + 8, 42.f, lay.ck), 32.f, lay.sk));
-                    ui.label(cov, small_format<8>("{:02}", static_cast<unsigned>(browser_.today().day())), t.style(day_fs, white, text::semibold | text::tabular_nums),
-                             Align::center);
+                    ui.label(cov, int_text(static_cast<unsigned>(browser_.today().day())), t.style(day_fs, white, text::semibold), Align::center);
                     break;
                 }
                 default: {
@@ -1134,16 +1142,18 @@ namespace lyren {
             ui.push_clip({scroll_clip.x, cut_y, scroll_clip.w, std::max(0.f, scroll_clip.bottom() - cut_y)});
         }
 
-        Rect body{head.x - 12, r.y + body_top_rel - off, head.w + 24, r.bottom() - (r.y + body_top_rel) - 8};
+        Rect body{head.x - 12, r.y + body_top_rel - off, head.w + 24, r.bottom() - (r.y + body_top_rel)};
         {
             Fade tab_fade(p, page == Page::recent ? tab_enter(ui, body) : 1.f);
             const bool login = Browser::needs_login(page) && !signed_in();
-            if (tracks.empty() && page_status(ui, body, loading, list_error, login, Placeholder::rows)) {
+            const bool show_retry = !loading && !login && !list_error.empty();
+            const Rect status_r = show_retry ? Rect{body.x, body.y, body.w, std::max(0.f, body.h - 52.f)} : body;
+            if (tracks.empty() && page_status(ui, status_r, loading, list_error, login, Placeholder::rows)) {
                 detail_.list_was_loading = loading && !login;
-                if (!loading && !login && !list_error.empty()) {
-                    const auto centre = ui::center(body, std::min(body.w, 360.f), 156);
+                if (show_retry) {
+                    const auto box = ui::center(status_r, std::min(status_r.w, 360.f), 116.f);
                     const float rw = ui.button_width(lyren::tr("Retry"), true);
-                    if (ui.button(ui.id("list-retry"), {centre.x + (centre.w - rw) / 2, centre.y + 112, rw, control::medium}, lyren::tr("Retry"), ui::ButtonKind::secondary,
+                    if (ui.button(ui.id("list-retry"), {box.x + (box.w - rw) / 2, box.bottom() + 14.f, rw, control::medium}, lyren::tr("Retry"), ui::ButtonKind::secondary,
                                   "refresh-cw")) {
                         browser_.reload_list();
                     }
