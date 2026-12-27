@@ -841,6 +841,27 @@ static void pointer_moved(lymac_view *v) {
     }
 }
 
+// Private calls, and weak so that a system without them still starts Lyren.
+extern int CGSMainConnectionID(void) __attribute__((weak_import));
+extern uint64_t CGSSpaceCreate(int connection, int flag, CFDictionaryRef options) __attribute__((weak_import));
+extern void CGSShowSpaces(int connection, CFArrayRef spaces) __attribute__((weak_import));
+extern void CGSAddWindowsToSpaces(int connection, CFArrayRef windows, CFArrayRef spaces) __attribute__((weak_import));
+
+// Swiping from one desktop to the next takes every window along, even those that join all of them. One in a space of its
+// own stays where it is; that space has the level of the others, so open menus still go over it.
+static void stay_put(NSWindow *w) {
+    if (!CGSMainConnectionID || !CGSSpaceCreate || !CGSShowSpaces || !CGSAddWindowsToSpaces) {
+        return;
+    }
+    const int connection = CGSMainConnectionID();
+    static NSArray *space;
+    if (!space) {
+        space = @[ @(CGSSpaceCreate(connection, 1, NULL)) ];
+        CGSShowSpaces(connection, (__bridge CFArrayRef)space);
+    }
+    CGSAddWindowsToSpaces(connection, (__bridge CFArrayRef) @[ @(w.windowNumber) ], (__bridge CFArrayRef)space);
+}
+
 lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t display_id, int cover_panels, int keyboard) {
     NSScreen *screen = screen_for(display_id);
     const NSRect frame = cover_panels ? screen.frame : screen.visibleFrame;
@@ -862,6 +883,9 @@ lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t displ
     p.acceptsMouseMovedEvents = YES;
     p.ignoresMouseEvents = YES;
     [p setFrame:frame display:NO];
+    if (level == 1) {
+        stay_put(p);
+    }
     lymac_view *v = view_new(cb, p, true);
     v->keyboard = keyboard != 0;
     // The pointer's moves go to other apps while the panel lets them through, and to this one while it does not.
