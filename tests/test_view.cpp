@@ -2294,6 +2294,51 @@ TEST_CASE("desktop lyrics style switching, floating options, and island controls
         scene.draw_desktop(1280, 720, {.x = hx, .y = hy, .inside = true}, 0.5);
         CHECK(scene.find("灵动岛翻译行") == nullptr);
     }
+
+    SUBCASE("joined to the notch, the island takes the pointer beside it only, and goes behind it when paused") {
+        Scene scene;
+        scene.service.on_stream = [](Track, Quality) -> Task<Result<Stream>> {
+            co_return Stream{.url = "", .level = "lossless"};
+        };
+        scene.service.on_lyrics = [](Track track) -> Task<Result<std::vector<LyricLine>>> {
+            if (track.id == "song-1") {
+                co_return std::vector<LyricLine>{};
+            }
+            co_return std::vector<LyricLine>{{.time = 0.0, .text = "Under the notch"}};
+        };
+        scene.shell.desktop.notch = {180, 32};
+        scene.shell.desktop.set_island(true);
+        scene.shell.playback.play({test::Service::song(0), test::Service::song(1)}, 0);
+
+        const ui::Rect closed = scene.draw_desktop(1280, 720);
+        CHECK(closed.w > 180);
+        CHECK(closed.h == doctest::Approx(32));
+        const auto *line = scene.find("Under the notch");
+        REQUIRE(line != nullptr);
+        CHECK(line->box.y >= 32);
+        // The pointer goes through the line to the window below it, and opens the card from the notch.
+        const ui::FrameInput on_line{.x = line->box.x + line->box.w / 2, .y = line->box.y + line->box.h / 2, .inside = true}, on_notch{.x = 640, .y = 16, .inside = true};
+        scene.draw_desktop(1280, 720, on_line);
+        CHECK(scene.draw_desktop(1280, 720, on_line).h == doctest::Approx(32));
+        scene.draw_desktop(1280, 720, on_notch);
+        CHECK(scene.draw_desktop(1280, 720, on_notch).h > 200);
+
+        scene.shell.playback.toggle();
+        scene.draw_desktop(1280, 720);
+        const ui::Rect paused = scene.draw_desktop(1280, 720);
+        CHECK(paused.w == doctest::Approx(180));
+        CHECK(paused.h == doctest::Approx(32));
+        CHECK(scene.painter.runs().empty());
+        scene.draw_desktop(1280, 720, on_notch);
+        CHECK(scene.draw_desktop(1280, 720, on_notch).h > 200);
+
+        // Without lyrics only the sides show.
+        scene.shell.playback.toggle();
+        scene.shell.playback.skip(1);
+        scene.draw_desktop(1280, 720);
+        CHECK(scene.draw_desktop(1280, 720).w > 180);
+        CHECK(std::ranges::all_of(scene.painter.runs(), &ui::Painter::Run::icon));
+    }
 }
 
 TEST_CASE("appearance settings switch schemes by polarity and open interactive font picker") {

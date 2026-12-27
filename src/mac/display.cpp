@@ -88,4 +88,10 @@ namespace lyren::wl {
         return nullptr;
     }
 
+    std::array<float, 2> Display::notch(wl_output *output) const {
+        std::array<float, 2> size;
+        lymac_screen_notch(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(output)), &size[0], &size[1]);
+        return size;
+    }
+
 } // namespace lyren::wl

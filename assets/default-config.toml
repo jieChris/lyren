@@ -109,6 +109,8 @@ cover = true
 progress = true
 # Show lyric translation in the expanded island card.
 translation = false
+# On a MacBook with a notch, hang the island from it instead of floating it as a pill.
+notch = true
 
 [local]
 # Folders scanned for the local music library.

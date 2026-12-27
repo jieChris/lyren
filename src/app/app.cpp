@@ -389,6 +389,9 @@ namespace lyren {
 #endif
         display_.on_outputs_changed = [this] {
             loop_.defer([this] {
+#ifdef __APPLE__
+                close_desktop_lyrics(); // a panel keeps the frame and notch of the screen it opened on
+#endif
                 sync_desktop_lyrics();
                 request_redraw();
             });
@@ -1069,9 +1072,14 @@ namespace lyren {
         }
         const std::string &wanted_name = config_.config.desktop_lyrics.output;
         wl_output *wanted_output = display_.find_output(wanted_name);
-        if (want && lyrics_ && (wanted_output != lyrics_output_ || wanted_name != lyrics_output_name_)) {
+        if (want && lyrics_ && (wanted_output != lyrics_output_ || wanted_name != lyrics_output_name_ || shell_.desktop.in_notch() != lyrics_in_notch_)) {
             close_desktop_lyrics();
         }
+#ifdef __APPLE__
+        if (!lyrics_) {
+            shell_.desktop.notch = display_.notch(wanted_output);
+        }
+#endif
         if (want && !lyrics_) {
             wl::LayerSurface::Callbacks cb{
                 .configure =
@@ -1100,9 +1108,11 @@ namespace lyren {
                                                              .layer = script_.empty() ? wl::Layer::top : wl::Layer::bottom,
                                                              .name = "lyren-lyrics",
                                                              .output = wanted_output,
+                                                             .cover_panels = shell_.desktop.in_notch(),
                                                          });
             lyrics_output_ = wanted_output;
             lyrics_output_name_ = wanted_name;
+            lyrics_in_notch_ = shell_.desktop.in_notch();
             overlay_.target = renderer_.create_target(display_.display, lyrics_->surface());
             overlay_.hash = 0;
         } else if (!want && lyrics_) {

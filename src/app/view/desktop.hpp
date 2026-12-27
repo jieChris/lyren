@@ -10,7 +10,7 @@
 
 namespace lyren {
 
-    // Lyrics on the desktop, outside the window: floating lines, or an island hanging from the top of the screen. The
+    // Lyrics on the desktop, outside the window: floating lines, or an island at the top of the screen. The
     // overlay reserves no workspace and never takes keyboard focus.
     class DesktopLyrics : public Part {
     public:
@@ -26,12 +26,18 @@ namespace lyren {
         bool overlay_closed() const {
             return !enabled_ && !overlay_closing_;
         }
+        // Whether the island hangs from the notch, over the menu bar, instead of floating as a pill.
+        bool in_notch() const {
+            return is_island_ && joins_notch();
+        }
         void set_enabled(bool enabled);
         void set_island(bool island);
         void save(SavedStateView &to) const;
         void invalidate_text_layout() {
             island_.wrapped.clear();
         }
+        // The width and height of the notch at the top centre of the overlay's screen, 0 by 0 without one.
+        std::array<float, 2> notch{};
         // The overlay's content on a surface w by h; returns where it takes input.
         ui::Rect draw(ui::Ui &ui, float w, float h);
         // On the desktop a drag repositions the overlay. In settings it stays centered in the preview.
@@ -85,6 +91,9 @@ namespace lyren {
             std::vector<std::string_view> wrapped; // slices of line.shown.text
         };
 
+        bool joins_notch() const {
+            return notch[0] > 0 && env_.config.desktop_lyrics.island.notch;
+        }
         // Handles scroll-wheel volume adjustment on the overlay and draws a transient volume pill.
         void handle_scroll_volume(ui::Ui &ui, ui::Rect panel, bool enabled);
         void draw_volume_pill(ui::Ui &ui, float center, float y);

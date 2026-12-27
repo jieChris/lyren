@@ -125,6 +125,8 @@ typedef struct {
     char name[128];
 } lymac_screen;
 int lymac_screens(lymac_screen *out, int max);
+// The size of the notch at the top centre of a screen, 0 by 0 without one.
+void lymac_screen_notch(uint32_t display_id, float *width, float *height);
 void lymac_watch_screens(void (*cb)(void *ctx), void *ctx);
 
 // Pasteboard. get returns a malloc'd string (free() it), or NULL.

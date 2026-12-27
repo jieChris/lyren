@@ -208,22 +208,36 @@ namespace lyren {
 
         // Closed it is a pill: the cover in its progress ring, the line being sung and a level meter. While the pointer
         // rests on it, it opens into a card with the track, the whole line, progress and controls.
-        constexpr float pill_h = 40, line_size = 14, pad = 18;
+        // Joined to the notch, the cover and the meter sit on either side of it and the line below, in one width for
+        // every line so that nothing moves in the menu bar. Without lyrics only the sides show; paused, it all goes
+        // behind the notch.
+        const bool joined = joins_notch();
+        const auto [notch_w, notch_h] = notch;
+        constexpr float line_size = 14, pad = 18, side_w = 56;
         const float max_w = std::max(264.f, area.w - 24.f), open_w = std::min(400.f, max_w);
-        const float left = art ? 46.f : 20.f, right = 42;
+        const float left = joined ? 16.f : art ? 46.f : 20.f, right = joined ? 16.f : 42.f;
         const bool lyric_text = line || !track;
         const uint8_t lyric_feat = line ? text::lyrics : 0;
         const float text_w = p.measure(text, {.size = line_size, .features = lyric_feat});
-        const float pill_w = std::min(max_w, ui.spring(ui.id("island-w"), std::clamp(left + text_w + right, 230.f, 460.f), 420, 0.2f));
+        const bool awake = !movable || playback_.playing();
+        const bool worded = !text.empty() && (!movable || !playback_.lyrics().empty() || playback_.lyrics_loading());
+        const float sides = joined ? ui.spring(ui.id("island-sides"), awake ? 1 : 0, 420) : 1;
+        const float below = joined ? ui.spring(ui.id("island-below"), awake && worded ? 1 : 0, 420) : 1;
+        const float pill_w = joined ? notch_w + 2 * side_w * sides : std::min(max_w, ui.spring(ui.id("island-w"), std::clamp(left + text_w + right, 230.f, 460.f), 420, 0.2f));
+        const float pill_h = joined ? notch_h + 28 * below : 40;
         const float was = std::clamp(ui.spring_value(ui.id("island-open"), 0), 0.f, 1.f);
         const bool has_trans = lyric_text && options.translation && (playback_.has_translation() || !trans.empty());
         const float head_h = art ? 52.f : 40.f;
         // Reserve a steady 2-line lyric band when expanded so controls never shift vertically under the pointer.
         const float raw_lines_h = (lyric_text ? 46.f : 23.f) + (has_trans ? 22.f : 0.f);
         const float lines_h = ui.spring(ui.id("island-lines-h"), raw_lines_h, was > 0.01f ? 240.f : 0.f);
-        const float open_h = pad + head_h + 14 + lines_h + 16 + 14 + 12 + 40 + 16;
+        const float head_top = joined ? notch_h + 6 : pad;
+        const float open_h = head_top + head_h + 14 + lines_h + 16 + 14 + 12 + 40 + 16;
         auto place = [&](float open, bool dragging) {
             const float w = std::lerp(pill_w, open_w, open), h = std::lerp(pill_h, open_h, open);
+            if (joined) {
+                return Rect{area.x + (area.w - w) / 2, area.y, w, h};
+            }
             if (!movable) {
                 return ui::center(area, w, h);
             }
@@ -231,7 +245,11 @@ namespace lyren {
             island_.x = panel.x + (w - area.w) / 2, island_.y = panel.y - desktop_edge;
             return panel;
         };
-        const Rect hit = place(was, island_.moving);
+        // The line below the notch covers what other apps show there, so the pointer goes through it.
+        auto reach = [&](Rect panel, float open) {
+            return joined ? Rect{panel.x, panel.y, panel.w, std::lerp(notch_h, panel.h, open)} : panel;
+        };
+        const Rect hit = reach(place(was, island_.moving), was);
         // Pressing one of its buttons still counts as pointing at it, so it stays open for the click; a drag does not
         // open the island, it leaves it as it was when the drag started.
         const bool pointed = island_.moving ? was > 0.5f : (ui.pointing(hit.inset(-2)) || island_.seeking);
@@ -252,17 +270,32 @@ namespace lyren {
             p.wrap_into(lines, c.shown.text, 16, open_w - 2 * pad, lyric_feat, true);
         }
         const size_t shown_lines = std::clamp(lines.size(), 1uz, 2uz);
-        const float radius = std::lerp(pill_h / 2, 28.f, open);
-        if (movable) {
-            desktop_guides(ui, panel, island_.snap, island_.moving);
+        const float radius = std::lerp(joined ? 14.f : pill_h / 2, 28.f, open);
+        const float lyric_a = joined ? std::max(below, open) : 1;
+        const ui::Color ground = joined ? ui::Color{0, 0, 0, 1} : ink;
+        Fade tucked(p, joined ? std::min(1.f, 8 * std::max(sides, open)) : 1);
+        if (joined) {
+            p.shadow(panel, radius, 22, {0, 0, 0, 0.38f * open});
+            p.rect(panel, ground, {0, 0, radius, radius});
+            // Its sides curve out into the top of the screen, as the notch's own do.
+            constexpr float flare = 8;
+            for (const float x : {panel.x - flare, panel.right() + flare}) {
+                ui.push_clip({std::min(x, panel.right() - 1), panel.y, flare + 1, flare});
+                p.arc({x - 1.5f * flare, panel.y - 0.5f * flare, 3 * flare, 3 * flare}, 0.5f * flare, 0, tau, ground);
+                ui.pop_clip();
+            }
+        } else {
+            if (movable) {
+                desktop_guides(ui, panel, island_.snap, island_.moving);
+            }
+            p.shadow({panel.x, panel.y + 6, panel.w, panel.h}, radius, 22, {0, 0, 0, 0.28f + 0.1f * open});
+            p.rect(panel, ground.with_alpha(0.97f), radius);
+            p.rect(panel.inset(0.5f), {}, radius, white.with_alpha(0.05f), 1);
         }
-        p.shadow({panel.x, panel.y + 6, panel.w, panel.h}, radius, 22, {0, 0, 0, 0.28f + 0.1f * open});
-        p.rect(panel, ink.with_alpha(0.97f), radius);
-        p.rect(panel.inset(0.5f), {}, radius, white.with_alpha(0.05f), 1);
 
         // A press on the cover drags too; it stays a click only while the pointer holds still.
         auto drag_island = [&](const ui::Interaction &it) {
-            if (!movable) {
+            if (!movable || joined) {
                 return;
             }
             const float x = ui.input().x, y = ui.input().y;
@@ -286,7 +319,7 @@ namespace lyren {
 
         const float closed_a = 1 - reveal(open, 0.08f, 0.68f), open_a = reveal(open, 0.3f, 0.9f);
         const float head_x = art ? card.x + pad + 52 + 14 : card.x + pad, head_w = card.right() - pad - 30 - head_x;
-        const float head_y = card.y + pad + (art ? 6.f : 0.f);
+        const float head_y = card.y + head_top + (art ? 6.f : 0.f);
         // Details grow out of the pill with the same motion as its frame; their hit areas follow their drawn bounds.
         auto unfold = [&](Rect end) {
             return mix(Rect{center, pill.y + pill_h / 2, 0, 0}, end, open);
@@ -323,8 +356,9 @@ namespace lyren {
 
         // The cover travels from the pill into the card's corner, a disc becoming a rounded square.
         if (art) {
-            const Rect small = ring ? Rect{pill.x + 8, top + 8, 24, 24} : Rect{pill.x + 7, top + 7, 26, 26};
-            const Rect big{card.x + pad, card.y + pad, 52, 52};
+            const float disc = (joined ? 18.f : 24.f) + (ring ? 0.f : 2.f);
+            const Rect small = ui::center(joined ? Rect{pill.x, top, side_w, notch_h} : Rect{pill.x, top, 40, 40}, disc, disc);
+            const Rect big{card.x + pad, card.y + head_top, 52, 52};
             const Rect a = mix(small, big, open);
             const float r = std::lerp(a.w / 2, 12.f, open);
             if (track) {
@@ -341,7 +375,7 @@ namespace lyren {
             }
             const ui::Id art_id = ui.id("island-artwork");
             const auto press = ui.interact(art_id, a.inset(-4));
-            const bool can_toggle = track && open < 0.5f;
+            const bool can_toggle = track && open < 0.5f && sides > 0.5f;
             const bool can_open = movable && open >= 0.5f && bool(shell_.window.show);
             if (press.hovered && (can_toggle || can_open)) {
                 ui.cursor = wl::Cursor::pointer;
@@ -374,18 +408,20 @@ namespace lyren {
         {
             // The line itself travels into the card. With no lyrics, the track title becomes the heading instead.
             const float avail = pill.w - left - right, size = lyric_text ? 16.f : 15.f;
-            const float end_x = lyric_text ? card.x + pad : head_x, end_y = lyric_text ? card.y + pad + head_h + 14 + 17 : head_y + 15;
+            const float end_x = lyric_text ? card.x + pad : head_x, end_y = lyric_text ? card.y + head_top + head_h + 14 + 17 : head_y + 15;
             const float end_w = lyric_text ? card.w - 2 * pad : head_w;
             // A lyric first drops below the travelling cover, then moves left into the wider line.
             const float across = lyric_text && art ? reveal(open, 0.25f, 1) : open;
-            const float x = std::lerp(pill.x + left, end_x, across), baseline = std::lerp(pill.y + 25, end_y, open);
+            const float row_y = joined ? pill.y + notch_h : pill.y;
+            const float x = std::lerp(pill.x + left, end_x, across), baseline = std::lerp(row_y + (joined ? 17.f : 25.f), end_y, open);
             const float zoom = std::lerp(line_size, size, open) / size;
-            const Rect area{x, std::lerp(pill.y, end_y - 20, open), std::lerp(avail, end_w, open), std::lerp(pill_h, lyric_text ? lines_h + 10 : 28.f, open)};
+            const Rect area{x, std::lerp(row_y, end_y - 20, open), std::lerp(avail, end_w, open), std::lerp(pill.bottom() - row_y, lyric_text ? lines_h + 10 : 28.f, open)};
+            Fade shown(p, lyric_a);
             ui.push_clip(area);
             auto slide = [&](std::string_view value, double since, bool current) {
                 const float overflow = p.measure(value, {.size = line_size, .features = lyric_feat}) - avail;
                 if (overflow <= 0) {
-                    return 0.f;
+                    return joined ? overflow / 2 : 0.f; // centred under the notch
                 }
                 float target = 0;
                 if (current && line && timed) {
@@ -430,16 +466,16 @@ namespace lyren {
                 if (closed_a > 0) {
                     Fade edge(p, closed_a);
                     if (shift > 0.5f) {
-                        p.hgradient({area.x, area.y, 16, area.h}, ink, ink.with_alpha(0));
+                        p.hgradient({area.x, area.y, 16, area.h}, ground, ground.with_alpha(0));
                     }
                     if (text_w - shift > avail + 0.5f) {
-                        p.hgradient({area.right() - 16, area.y, 16, area.h}, ink.with_alpha(0), ink);
+                        p.hgradient({area.right() - 16, area.y, 16, area.h}, ground.with_alpha(0), ground);
                     }
                 }
             }
             ui.pop_clip();
         }
-        meter(std::lerp(pill.right() - 22, card.right() - pad - 9, open), std::lerp(pill.y + pill_h / 2, head_y + 12, open), 1);
+        meter(std::lerp(pill.right() - (joined ? side_w / 2 : 22.f), card.right() - pad - 9, open), std::lerp(pill.y + (joined ? notch_h : pill_h) / 2, head_y + 12, open), 1);
 
         if (open_a > 0) {
             Fade fade(p, open_a);
@@ -455,7 +491,7 @@ namespace lyren {
             }
             detail({head_x, head_y + 35, head_w, 0}, track ? std::string_view(track->artist) : lyren::tr("Nothing playing"), {.size = 12.5f, .color = white.with_alpha(0.55f)});
             if (lyric_text && options.translation) {
-                const float trans_y = card.y + pad + head_h + 14 + static_cast<float>(shown_lines) * 23 + 15;
+                const float trans_y = card.y + head_top + head_h + 14 + static_cast<float>(shown_lines) * 23 + 15;
                 const ui::TextStyle trans_style{.size = 13, .color = white.with_alpha(0.62f), .features = text::lyrics};
                 if (change < 1 && !c.prev.trans.empty()) {
                     Fade old(p, 1 - change);
@@ -468,7 +504,7 @@ namespace lyren {
             }
 
             // Progress: drag to preview, release to seek.
-            const float py = card.y + pad + head_h + 14 + lines_h + 16;
+            const float py = card.y + head_top + head_h + 14 + lines_h + 16;
             const ui::TextStyle times{.size = 11, .color = white.with_alpha(0.5f), .features = text::tabular_nums};
             const Rect bar = unfold({card.x + pad + 42, py, card.w - 2 * pad - 84, 14});
             auto button = [&](std::string_view name, Rect end, std::string_view icon, bool primary = false) {
@@ -532,12 +568,13 @@ namespace lyren {
         }
         drag_island(ui.interact(ui.id("island-move"), panel));
         ui.pop_clip();
-        handle_scroll_volume(ui, panel, movable);
+        const Rect input = reach(panel, open);
+        handle_scroll_volume(ui, input, movable);
         if (movable) {
             const float pill_y = panel.bottom() + 34 <= ui.height ? panel.bottom() + 8 : panel.y - 34;
             draw_volume_pill(ui, center, pill_y);
         }
-        return panel;
+        return input;
     }
 
     void DesktopLyrics::floating_text(ui::Ui &ui, float anchor, float baseline, std::string_view text, const LyricLine *live, float size, float max_width, ui::Color color,

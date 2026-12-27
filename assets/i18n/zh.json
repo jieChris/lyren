@@ -740,6 +740,8 @@
   "Auto-hide": "自动隐藏",
   "Fade out when paused or without lyrics": "暂停或无歌词时隐藏",
   "Show translation when expanded": "展开时显示翻译",
+  "Join the notch": "融入刘海",
+  "Shows around the notch and hides behind it when paused": "围绕刘海显示, 暂停时收进刘海",
   "Theme": "主题",
   "Follows system (dark)": "跟随系统 (暗色)",
   "Follows system (light)": "跟随系统 (亮色)",

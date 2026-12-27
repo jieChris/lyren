@@ -817,6 +817,20 @@ static void update_passthrough(lymac_view *v) {
     }
 }
 
+static void pointer_moved(lymac_view *v) {
+    const BOOL through = v->window.ignoresMouseEvents;
+    update_passthrough(v);
+    if (v->window.ignoresMouseEvents != through) {
+        // The system reports the pointer to the panel from the next move on, but a pointer may stop where it came in.
+        const NSPoint p = [NSEvent mouseLocation];
+        const lymac_pointer e = {.type = through ? lymac_ptr_enter : lymac_ptr_leave,
+                                 .x = (float)(p.x - NSMinX(v->window.frame)),
+                                 .y = (float)(NSMaxY(v->window.frame) - p.y),
+                                 .time = (uint32_t)(NSProcessInfo.processInfo.systemUptime * 1000)};
+        v->cb.pointer(v->cb.ctx, &e);
+    }
+}
+
 lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t display_id, int cover_panels, int keyboard) {
     NSScreen *screen = screen_for(display_id);
     const NSRect frame = cover_panels ? screen.frame : screen.visibleFrame;
@@ -829,7 +843,9 @@ lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t displ
     p.opaque = NO;
     p.backgroundColor = NSColor.clearColor;
     p.hasShadow = NO;
-    p.level = level == 0 ? kCGDesktopIconWindowLevel + 1 : level == 1 ? NSStatusWindowLevel : NSPopUpMenuWindowLevel;
+    // Status items share their level with NSStatusWindowLevel; a panel that covers the menu bar goes over them.
+    const NSInteger above = cover_panels ? NSStatusWindowLevel + 1 : NSStatusWindowLevel;
+    p.level = level == 0 ? kCGDesktopIconWindowLevel + 1 : level == 1 ? above : NSPopUpMenuWindowLevel;
     p.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary |
                            NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
     p.hidesOnDeactivate = NO;
@@ -844,11 +860,11 @@ lymac_view *lymac_panel_new(const lymac_callbacks *cb, int level, uint32_t displ
         [NSEvent addGlobalMonitorForEventsMatchingMask:moves
                                                handler:^(NSEvent *e) {
                                                  (void)e;
-                                                 update_passthrough(v);
+                                                 pointer_moved(v);
                                                }],
         [NSEvent addLocalMonitorForEventsMatchingMask:moves
                                               handler:^NSEvent *(NSEvent *e) {
-                                                update_passthrough(v);
+                                                pointer_moved(v);
                                                 return e;
                                               }],
     ];
@@ -916,6 +932,15 @@ int lymac_screens(lymac_screen *out, int max) {
         ++n;
     }
     return n;
+}
+
+void lymac_screen_notch(uint32_t display_id, float *width, float *height) {
+    NSScreen *s = screen_for(display_id);
+    // The menu bar runs on either side of a notch.
+    const NSRect left = s.auxiliaryTopLeftArea, right = s.auxiliaryTopRightArea;
+    const bool notched = left.size.width > 0 && right.size.width > 0;
+    *width = notched ? (float)(NSMinX(right) - NSMaxX(left)) : 0;
+    *height = notched ? (float)s.safeAreaInsets.top : 0;
 }
 
 void lymac_watch_screens(void (*cb)(void *ctx), void *ctx) {

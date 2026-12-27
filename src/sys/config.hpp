@@ -113,6 +113,7 @@ namespace lyren {
             struct Island {
                 bool cover = true, progress = true; // the ring goes round the cover, so it needs it
                 bool translation = false;           // show lyric translation when expanded
+                bool notch = true;                  // hang from the screen's notch where it has one
             } island;
         } desktop_lyrics;
         struct Local {

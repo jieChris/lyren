@@ -171,6 +171,7 @@ namespace lyren {
         std::unique_ptr<GlobalShortcuts> global_shortcuts_;
         wl_output *lyrics_output_ = nullptr;
         std::string lyrics_output_name_;
+        bool lyrics_in_notch_ = false;
 
         uint32_t resize_edges_ = 0; // pointer is in the resize band outside the geometry
         uint32_t last_press_time_ = 0, last_press_button_ = 0;

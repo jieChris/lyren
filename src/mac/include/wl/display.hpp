@@ -1,5 +1,6 @@
 #pragma once
 // The Cocoa application, its screens and the seat (see src/wl/display.hpp).
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -35,6 +36,8 @@ namespace lyren::wl {
             return outputs_;
         }
         wl_output *find_output(std::string_view name) const;
+        // The width and height of the output's notch, 0 by 0 without one.
+        std::array<float, 2> notch(wl_output *output) const;
 
         std::move_only_function<void()> on_outputs_changed;
         std::move_only_function<void()> on_reopen;    // the Dock icon was clicked

@@ -1536,6 +1536,10 @@ namespace lyren {
                               true, false);
             rows.bool_setting("island-ring", lyren::tr("Progress ring"), island_options.cover ? lyren::tr("Playback progress around the cover") : lyren::tr("Needs the cover"),
                               island_options.cover && island_options.progress, "desktop_lyrics.island", "progress", false, false, island_options.cover);
+            if (shell_.desktop.notch[0] > 0) {
+                rows.bool_setting("island-notch", lyren::tr("Join the notch"), lyren::tr("Shows around the notch and hides behind it when paused"), island_options.notch,
+                                  "desktop_lyrics.island", "notch", false, false);
+            }
             rows.bool_setting("island-translation", lyren::tr("Translation"), lyren::tr("Show translation when expanded"), island_options.translation, "desktop_lyrics.island",
                               "translation", false, true);
         }
